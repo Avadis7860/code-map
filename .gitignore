@@ -1,0 +1,33 @@
+# ============================================================
+# Python package
+# ============================================================
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# ============================================================
+# Caches d'index locaux (dérivés, reconstructibles par hash)
+# ============================================================
+*.symbols.jsonl
+symbols.jsonl
+*.manifest.json.local
+.codemap-cache/
+
+# ============================================================
+# Env / éditeurs / OS
+# ============================================================
+.env
+.env.*
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
