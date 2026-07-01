@@ -1,0 +1,29 @@
+# Points faibles hérités & correctifs décidés
+
+Registre de traçabilité : chaque point faible de l'outillage `code-map` **d'origine** (dans le vault) et
+le correctif appliqué **à l'extraction**. Sert de spec au port outil-par-outil : porter un fichier =
+appliquer le correctif de sa ligne.
+
+| # | Point faible (vault) | Origine | Correctif décidé (repo standalone) | Emplacement cible |
+|---|---|---|---|---|
+| 1 | **Imports à plat + `sys.path.insert`** : `import symindex`, `from symindex import …` ; couplage extracteur↔requête (tsindex ré-important les helpers de symindex). | `lib/symindex.py`, `lib/tsindex.py`, `lib/repomap.py` | **Vrai package** `codemap` (src-layout), imports relatifs. Extraction dans `engines/`, requête/schéma dans `symbols.py` : séparation nette. | `src/codemap/` |
+| 2 | **Racine du vault en dur** : `roots.vault_root()` cherche `CLAUDE.md`+`.claude/`. | `core/roots.py` | `core/roots.project_root()` **générique** : `--root` explicite → repère `.codemap.toml` → `.git/` → cwd. Aucune notion de vault. | `core/roots.py` |
+| 3 | **Périmètre câblé en dur** : `PERIMETER = (".claude/scripts", ".claude/hooks")`. | `gen_scripts_index.py` | Périmètre **déclaré** dans `.codemap.toml [perimeter]` (défaut = repo entier), surchargé par `--include`. | `config.py`, `graph/build.py` |
+| 4 | **`subsystem_of` spécifique vault** : logique en dur `.claude/scripts`, éclatement `services/`. | `gen_scripts_index.py` | Stratégie **configurable** (`top-segment` / `depth:N` / `split`) dans `.codemap.toml [subsystem]`. | `config.py`, `rollup.py` |
+| 5 | **Sources de câblage en dur** : `settings.json`, `skills/**/*.md`, `.git/config`. | `gen_scripts_index.py` | Câblage **déclaré** dans `.codemap.toml [wiring] sources` (globs). Vide = désactivé (défaut générique). | `config.py`, `graph/wiring` (dans `graph/build.py`) |
+| 6 | **Couplage au dispatcher du vault** : décorateurs `@contract.command`, dépendance `core/contract.py`. | `gen_*.py`, `code_map.py`, `dedup_report.py` | **Retiré** du standalone : l'outil ne connaît pas le cockpit. Le CLI est la seule porte ; un consommateur wrappe s'il veut. | (supprimé) |
+| 7 | **Sortie/chemins d'index en dur** : `INDEX_DIR = HERE/"index"`, `.claude/scripts/index/`. | `gen_code_map.py`, `gen_scripts_index.py` | Emplacement d'index **paramétré** (`--out`, défaut `<root>/.codemap/`). | `config.py`, toutes couches |
+| 8 | **Rollup Python-only** : `gen_code_map` n'agrège que des symboles Python ; le graphe d'imports ignore TS. | `gen_code_map.py` | Le rollup consomme `symbols.jsonl` **quel que soit le langage** (py+ts déjà unifiés). Le **graphe** TS reste à écrire → #9. | `rollup.py` |
+| 9 | **Pas de graphe d'imports TypeScript** : `imports`/`imported_by`/`callers` ne marchent que pour Python. | absent | **Nouveau** module `graph/typescript_imports.py` (résolution des imports relatifs TS via tree-sitter). **Différé** : scaffoldé + tracé, à implémenter et valider sur un repo TS cobaye. | `graph/typescript_imports.py` |
+| 10 | **`--include` à sémantique ambiguë** : mélange `Path.match(glob)` ET `startswith(prefix)`. | `symindex._iter_py`, `tsindex._iter_ts` | Sémantique **unique** documentée (glob POSIX) via un `walk` partagé dans `core/`. | `core/walk.py` |
+| 11 | **Déterminisme cross-OS non garanti** : hash sensible aux CRLF selon `core.autocrlf`. | `core/hashing.py` | Lecture newline-universelle + `.gitattributes eol=lf` → hash stable multi-OS (voir `multi-os.md`). | `core/hashing.py`, `.gitattributes` |
+| 12 | **Pas de packaging** : invoqué par chemin, pas de version, pas d'entry point. | (tout) | `pyproject.toml` (hatchling, src-layout), `console_scripts = codemap`, extras `[ts]`/`[dev]`, version. | `pyproject.toml` |
+| 13 | **Aucun test packagé** : les tests vivaient dispersés dans le vault. | (tout) | Suite `tests/` avec fixtures py+ts minimales, exécutable par `pytest`. | `tests/` |
+
+## Non-changements délibérés (ce qui était déjà bon)
+
+- **Fraîcheur par hash de contenu, jamais mtime** — doctrine correcte, conservée.
+- **Build incrémental par hash de fichier** — conservé tel quel (juste rendu déterministe cross-OS, #11).
+- **Dégradation gracieuse tree-sitter** — conservée (best-effort, jamais d'exception remontée).
+- **Rendu borné avec troncatures signalées** (jamais de cap silencieux) — conservé.
+- **Schémas `symbols.jsonl` / `scripts.jsonl` / `code-map.jsonl`** — figés, inchangés (contrat).

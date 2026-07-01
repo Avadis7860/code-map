@@ -14,12 +14,14 @@ venv/
 .mypy_cache/
 
 # ============================================================
-# Caches d'index locaux (dérivés, reconstructibles par hash)
+# Index code-map (sous <repo>/.codemap/) — cf. docs/schema-contract.md
+#   symbols.jsonl = cache local reconstructible → JAMAIS versionné
+#   code-map.jsonl = livrable reproductible → VERSIONNÉ (donc pas ignoré)
 # ============================================================
-*.symbols.jsonl
-symbols.jsonl
-*.manifest.json.local
+.codemap/symbols.jsonl
+.codemap/symbols.manifest.json
 .codemap-cache/
+*.symbols.jsonl
 
 # ============================================================
 # Env / éditeurs / OS
