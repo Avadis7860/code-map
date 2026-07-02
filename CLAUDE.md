@@ -1,50 +1,48 @@
 # CLAUDE.md — code-map (carte de code déterministe multi-langage)
 
-> Lu au début de **chaque** session opérant dans ce repo. Persona `tool-builder` active. Cadre
-> **verrouillé** ci-dessous — ne pas re-débattre ; livrer. Outil du framework *cockpit* (repos frères :
-> `cockpit`, `mcp-catalogs`).
+> Lu au début de **chaque** session dans ce repo. Persona `tool-builder`.
+> Ce fichier = **règles + index + outils**, PAS la spec. Le détail (mission, cadre verrouillé,
+> schémas, points faibles) vit dans `docs/` — lis-les, ne les recopie pas ici.
 
-## 1. Mission
+## Règles (non négociables)
 
-Un **CLI déterministe** qui transforme un repo (Python + TypeScript/TSX) en index interrogeables —
-symboles, graphe d'imports, rollup par sous-système — pour répondre à « où est X », « qui appelle Y »,
-« de quoi dépend Z », « à quoi ressemble ce repo » **sans grep à l'aveugle**. Injecté dans chaque projet
-géré par le cockpit : un worker interroge la carte du code **réel** avant d'écrire.
+- **Boucle de travail** : tout changement passe par le skill **`work-loop`** — worktree `feature/<sujet>`
+  créée **depuis `dev`**, gate vert, puis `dev` en ff-only. **`main` ne se travaille jamais** : il n'avance
+  que promu depuis un `dev` vert. Jamais de commit direct sur `main`/`dev`.
+- **Gate avant merge** : `ruff` + `mypy` + `pytest` + déterminisme byte-identique **verts** (skill
+  `quality-gate`). Un acte irréversible (merge/destroy) = **feu vert humain, fail-closed**.
+- **Anti-boucle** : pas de signature d'API inventée « de mémoire » — lis la stdlib / le code / la doc.
+  MCP `vault-catalogs` best-effort s'il est branché.
+- **Anti-archéologie** : quand `codemap` est fonctionnel, interroge-le (`where`/`callers`/`imports`) au
+  lieu de grep à l'aveugle.
+- **Invariants du cœur** (détail + correctif `#N` dans `docs/weak-points.md`) : cœur **stdlib-pur** (aucune
+  dép obligatoire ; TS = extra `[ts]` à dégradation gracieuse) · **schéma JSONL = contrat figé** inter-repos
+  (on change un *moteur*, pas un *schéma* → sinon bump + changelog) · **fraîcheur par hash** (jamais mtime) ·
+  **jamais de cap silencieux** (toute borne se signale) · **rien de spécifique-projet en dur** (`.codemap.toml`).
+- Fixtures minuscules, **noms fictifs** (jamais un vrai basename de projet).
 
-**Succès (binaire)** : `pip install -e '.[ts]'` sur un repo cobaye hors de ce dépôt → `codemap
-build/map/where/callers/imports` corrects, et deux builds produisent un `symbols.jsonl` **byte-identique**
-(déterminisme prouvé).
+## Index (la spec — lis-la avant de coder)
 
-## 2. Framework VERROUILLÉ (ne pas re-choisir)
+- `docs/architecture.md` — intention, les couches, **frontières délibérées** (ce que ce repo n'est PAS),
+  CLI unifié.
+- `docs/schema-contract.md` — les 3 schémas JSONL (`symbols` / `scripts` / `code-map`), **figés** inter-repos.
+- `docs/weak-points.md` — points faibles hérités + le correctif `#N` de chacun (carte du portage).
+- `docs/multi-os.md` — déterminisme WSL / Debian / macOS (`eol=lf`, hash newline-universel).
+- `PORTING.md` — journal d'extraction *outil par outil* (état vivant).
 
-- **Python ≥ 3.11, cœur stdlib-pur** (`ast`, `argparse`, `tomllib`, `pathlib`, `hashlib`) — **zéro
-  dépendance obligatoire**. TypeScript = **extra optionnel** `[ts]` (tree-sitter, roues pré-compilées) à
-  **dégradation gracieuse** (absent → carte TS vide, jamais une erreur).
-- **Package installable** (src-layout, `pyproject.toml` hatchling), **un CLI unifié** `codemap`.
-- **Pas de serveur, pas de MCP, pas de dispatcher** : un outil local déterministe. Fichiers JSONL + CLI.
-- **Générique par configuration** (`.codemap.toml`), **aucun chemin en dur**.
-- **Multi-OS** (WSL / Debian / macOS) : chemins POSIX, `eol=lf`, hash newline-universel → index déterministe.
+## Outils à disposition (embarqués dans ce repo)
 
-## 3. Comment travailler ici
+- **Skills** (`.claude/skills/`) : `work-loop` (boucle de travail sûre, lightweight, sans cockpit) ·
+  `quality-gate` (ruff + mypy + pytest + déterminisme) · `port-tool` (extraction outil-par-outil).
+- **Hook** (`.claude/hooks/post-edit-check.py`) : `py_compile` + `ruff` sur le `.py` touché à chaque édition.
+- **Persona** (`.claude/output-styles/tool-builder.md`) : posture outilleur déterministe.
+- **Auto-carte** : `codemap where/callers/imports/subsystems` sur ce repo même (l'outil s'auto-interroge).
+- **Doc tierce** : MCP `vault-catalogs` (`query_catalog` scopé, `read_doc`) s'il est branché.
 
-- **Les docs sont la spec** : lis `docs/architecture.md`, `docs/schema-contract.md`, `docs/weak-points.md`,
-  `docs/multi-os.md` **avant** de coder. Les **3 schémas JSONL** (`symbols` / `scripts` / `code-map`) sont
-  un **contrat FIGÉ** inter-repos — on change un *moteur*, pas un *schéma* (sinon : bump + changelog).
-- **Extraction outil par outil** : chaque couche non portée lève `NotImplementedError("port: <fichier
-  vault> — #N")`. Porter = appliquer le correctif de point faible correspondant (`docs/weak-points.md`).
-- **Anti-archéologie** : quand `codemap` est fonctionnel, interroge-le (`where/callers/imports`) au lieu de
-  grep ; d'ici là, la table `weak-points.md` et les docstrings de port sont la carte.
-- **Anti-boucle** : avant une API non triviale, la stdlib (`ast`/`tomllib`/`pathlib`) et le code source
-  sont la référence — n'invente pas de signature. MCP `vault-catalogs` best-effort **s'il est branché**.
-- **Qualité = gate** : `ruff` + `mypy` + `pytest` **verts** avant tout commit. Le déterminisme se **teste**
-  (deux builds → sortie identique). Fixtures minuscules, **noms fictifs** (jamais un vrai basename du projet).
-- **Git** : branche `feature/<sujet>`, jamais de commit direct sur `main`/`dev`.
+## Rapport au cockpit (auto-travaillable seul)
 
-## 4. Anti-patterns (à ne jamais faire)
-
-- ❌ Ajouter une **dépendance obligatoire** au cœur (il reste stdlib-pur ; toute lib = extra optionnel).
-- ❌ Changer un **schéma JSONL** sans bump de version + entrée changelog (c'est un contrat inter-repos).
-- ❌ Inventer une signature d'API « de mémoire » au lieu de lire la stdlib / le code / la doc.
-- ❌ **Cap silencieux** : toute troncature/borne/skip se **signale** (un partiel qui se dit complet = bug).
-- ❌ Juger la fraîcheur au **mtime** — toujours **par hash de contenu**.
-- ❌ Re-câbler du **spécifique projet en dur** au lieu de le déclarer dans `.codemap.toml`.
+Ce repo est **auto-travaillable en autonomie légère** : un clone GitHub suffit pour qu'un worker — IA
+`claude` **ou** humain — le fasse évoluer en sûreté via `work-loop`, **sans aucun centre de contrôle**. Le
+**cockpit** (forge : dispatch multi-projet, DB, gate, web) **automatise** exactement cette boucle par-dessus ;
+il est **optionnel**, jamais requis. Les invariants sont les **mêmes des deux côtés** : travail sur worktree
+`feature` depuis `dev`, gate vert avant merge, `main` protégé, **GO humain sur tout acte irréversible**.

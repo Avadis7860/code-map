@@ -5,9 +5,10 @@ Rend le repo **auto-décrivant et outillé** : une session Claude ouverte ici (o
 
 | Élément | Rôle |
 |---|---|
-| [`../CLAUDE.md`](../CLAUDE.md) | Constitution : mission, framework **verrouillé**, comment travailler, anti-patterns. |
+| [`../CLAUDE.md`](../CLAUDE.md) | Constitution **mince** : règles non négociables + **index** vers `docs/` + **outils** embarqués (le détail vit dans `docs/`, pas ici). |
 | [`../PORTING.md`](../PORTING.md) | Journal d'extraction *outil par outil* (état vivant : quel module porté/testé). |
 | `output-styles/tool-builder.md` | Persona : outil déterministe (stdlib d'abord, schéma figé, zéro cap silencieux, adossé aux tests). |
+| `skills/work-loop/` | Boucle de travail **sûre et lightweight** (worktree feature depuis `dev` → gate → `dev` ff-only → `main` promu) — **sans cockpit**. |
 | `skills/quality-gate/` | Gate ruff + mypy + pytest + déterminisme — **avant chaque commit**. |
 | `skills/port-tool/` | Le workflow récurrent : porter un stub (source → correctif `#N` → module + test → gate). |
 | `hooks/post-edit-check.py` | `PostToolUse` (Write\|Edit) : `py_compile` + ruff léger sur le `.py` touché, non bloquant. |
