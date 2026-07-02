@@ -26,7 +26,7 @@ class Config:
     git_last_commit: bool = False                          # enrichissement git (opt-in, shell-out)
 
     @staticmethod
-    def load(root: Path) -> "Config":
+    def load(root: Path) -> Config:
         """Charge `<root>/.codemap.toml` s'il existe, sinon renvoie les défauts."""
         p = Path(root) / CONFIG_FILENAME
         if not p.is_file():

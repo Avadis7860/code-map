@@ -9,9 +9,9 @@ gardé s'il matche au moins un glob (via `fnmatch` sur la forme POSIX). `include
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import Iterator
 
 # Répertoires jamais indexés (dérivés, dépendances, caches).
 DEFAULT_SKIP_DIRS = frozenset({

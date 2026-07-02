@@ -19,11 +19,11 @@ Légende statut : ⬜ stub · 🟡 porté (test partiel) · ✅ porté + testé 
 
 | Module | Source vault | Correctif | Statut |
 |---|---|---|---|
-| `engines/base.py` | (contrat figé) | #1 | ✅ (schéma défini) |
-| `engines/python_ast.py` | `lib/symindex.py` (extraction) | #1 | ⬜ |
-| `engines/typescript_ts.py` | `lib/tsindex.py` | #1 | ⬜ |
-| `engines/__init__.py` | `repomap.detect_engines` | #1 | ⬜ |
-| `symbols.py` | `lib/symindex.py` (build/query) | #1/#8 | ⬜ |
+| `engines/base.py` | (contrat figé) | #1 | ✅ (+ `skip_suffixes`) |
+| `engines/python_ast.py` | `lib/symindex.py` (extraction) | #1 | ✅ |
+| `engines/typescript_ts.py` | `lib/tsindex.py` | #1, D4 | ✅ |
+| `engines/__init__.py` | `repomap.detect_engines` | #1 | ✅ |
+| `symbols.py` | `lib/symindex.py` (build/query) | #1/#8, D1/D2/D3/R2/R4 | ✅ |
 | `graph/build.py` | `gen_scripts_index.py` | #3/#4/#5/#6/#7 | ⬜ |
 | `graph/typescript_imports.py` | (nouveau) | #9 | ⏸ (valider sur repo TS cobaye) |
 | `rollup.py` | `gen_code_map.py` | #4/#7/#8 | ⬜ |

@@ -10,8 +10,8 @@ ré-écrivaient la boucle `open().write(json.dumps(...))` à chaque générateur
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 
 def read_jsonl(path: Path) -> list[dict]:

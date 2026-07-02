@@ -27,12 +27,14 @@ class Extractor(Protocol):
     """Un moteur d'extraction pour un langage.
 
     `engine` : identifiant versionné du moteur (ex. `ast-py-v1`). `suffixes` : extensions gérées.
+    `skip_suffixes` : extensions à ignorer même si couvertes (ex. `.d.ts` = déclarations pures).
     `extract_file` : symboles d'un fichier ; **best-effort** — renvoie `[]` si le parse échoue ou si
     une dépendance optionnelle manque, JAMAIS une exception (la carte ne doit pas casser un dispatch).
     """
 
     engine: str
     suffixes: tuple[str, ...]
+    skip_suffixes: tuple[str, ...]
 
     def available(self) -> bool:
         """True si l'extracteur peut produire des symboles (dépendances présentes)."""
