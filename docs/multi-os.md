@@ -37,3 +37,8 @@ machine qui le construit. C'est une contrainte de *déterminisme*, pas seulement
 
 > Le déterminisme byte-à-byte cross-machine est le **critère de succès** de la portabilité, pas juste
 > « le CLI ne plante pas ».
+
+**Prouvé le 2026-07-02.** CT Debian 12 éphémère (bookworm, Python 3.11.2, `pip install -e '.[ts,dev]'`) :
+build de la fixture `ts_graph_sample` (`engines=both`) → `scripts.jsonl` **byte-identique** à WSL
+(`2024 bytes, sha256 58dd815b…4486c` des deux côtés), `pytest` 50/50 vert. Roues `tree-sitter` linux
+identiques à WSL ; `.gitattributes eol=lf` + hachage newline-universel → aucun écart CRLF.

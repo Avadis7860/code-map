@@ -38,7 +38,10 @@ Légende statut : ⬜ stub · 🟡 porté (test partiel) · ✅ porté + testé 
 - [x] `pip install -e '.[ts]'` sur un **repo cobaye hors dépôt** → `codemap build/map/where/callers/imports/subsystems` corrects (vérifié sur `src/` du package + un cobaye mixte py+ts).
 - [x] Déterminisme : deux builds → `symbols.jsonl` **et** manifest **byte-identiques** (WSL).
 - [x] Sans l'extra `[ts]` : repo TS → dégradation gracieuse (couvert par `test_typescript_ts::test_graceful_when_unavailable` ; E2E-uninstall non rejoué).
-- [ ] Déterminisme cross-OS : mêmes hashes de manifest sur WSL **et** Debian (reste à valider sur la VM Debian).
+- [x] Déterminisme cross-OS : `scripts.jsonl` (fixture `ts_graph_sample`, `engines=both`) **byte-identique
+  WSL ↔ Debian 12** — CT éphémère provisionné (bundle `code-map`, `pip install -e '.[ts,dev]'`), même
+  build → `2024 bytes, sha256 58dd815b…4486c` **exact** des deux côtés ; `pytest` 50/50 vert sur Debian.
+  Validé 2026-07-02.
 
 ## #9 — graphe d'imports TypeScript (livré 2026-07-02)
 
@@ -54,5 +57,5 @@ même règle. **Vérif** : 50 tests (7 nouveaux : dégradation gracieuse + alias
 `import()`/orphelin/pairing + fusion py+ts), ruff+mypy clean. **Cobaye réel `cockpit/web`** (49 fichiers TS
 graphés) : `callers src/lib/ws.ts` → `useDispatchStream` + `TerminalPane` + `ws.test.ts` ; `imports
 src/pages/TerminalTab.tsx` → résout l'`import()` lazy vers `TerminalPane.tsx` + le barrel `@/components/ui`
-vers `index.ts` ; `scripts.jsonl` **byte-identique** sur deux builds. Reste (différé, hors passe) :
-déterminisme byte-identique **Debian**.
+vers `index.ts` ; `scripts.jsonl` **byte-identique** sur deux builds. Déterminisme byte-identique **Debian**
+prouvé le 2026-07-02 (CT éphémère, même sha256 `58dd815b…4486c` que WSL — voir la DoD ci-dessus).
