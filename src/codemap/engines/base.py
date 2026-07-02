@@ -1,0 +1,43 @@
+"""base — contrat d'extraction par langage (schéma figé, moteur pluggable).
+
+Le `Symbol` (schéma `symbols.jsonl`) et le protocole `Extractor` sont le point de couplage FIGÉ entre
+les langages et les couches du dessus. Ajouter un langage = fournir un `Extractor` qui émet des `Symbol`
+au même schéma ; rien d'autre ne change. Voir `docs/schema-contract.md`.
+"""
+from __future__ import annotations
+
+from typing import Protocol, TypedDict
+
+
+class Symbol(TypedDict):
+    """Un symbole exporté par un extracteur (schéma figé — cf. docs/schema-contract.md)."""
+
+    name: str
+    kind: str          # function | method | class | type | const | module
+    signature: str
+    file: str          # chemin POSIX relatif à la racine indexée
+    line: int
+    scope: str         # "module" ou nom de la classe conteneuse
+    lang: str          # python | typescript
+    lead: str          # 1re ligne de docstring/JSDoc, ≤80c
+    hash: str          # sha256 du segment source du symbole
+
+
+class Extractor(Protocol):
+    """Un moteur d'extraction pour un langage.
+
+    `engine` : identifiant versionné du moteur (ex. `ast-py-v1`). `suffixes` : extensions gérées.
+    `extract_file` : symboles d'un fichier ; **best-effort** — renvoie `[]` si le parse échoue ou si
+    une dépendance optionnelle manque, JAMAIS une exception (la carte ne doit pas casser un dispatch).
+    """
+
+    engine: str
+    suffixes: tuple[str, ...]
+
+    def available(self) -> bool:
+        """True si l'extracteur peut produire des symboles (dépendances présentes)."""
+        ...
+
+    def extract_file(self, src: str, rel: str) -> list[Symbol]:
+        """Symboles d'un fichier source (`rel` = chemin POSIX relatif). `[]` si indisponible/parse KO."""
+        ...

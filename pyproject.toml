@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "code-map"
+version = "0.1.0"
+description = "Carte de code déterministe et multi-langage (Python + TypeScript) — symboles, graphe d'imports, rollup par sous-système — prête à injecter dans un prompt worker."
+readme = "README.md"
+requires-python = ">=3.11"  # tomllib stdlib (config .codemap.toml sans dépendance)
+license = { file = "LICENSE" }
+authors = [{ name = "AvAgency", email = "contact@avagency.pro" }]
+keywords = ["code-map", "symbols", "import-graph", "ast", "tree-sitter", "prompt-context"]
+# Le cœur (Python-only) est stdlib-pur : aucune dépendance obligatoire → installable partout,
+# offline, sans compilation native. C'est la garantie multi-OS de base (cf. docs/multi-os.md).
+dependencies = []
+
+[project.optional-dependencies]
+# Extraction TypeScript/TSX. Roues pré-compilées (linux/mac/windows) → pas de toolchain C requise.
+# Absente = dégradation gracieuse (la carte TS est vide, jamais une erreur).
+ts = ["tree-sitter>=0.21", "tree-sitter-typescript>=0.21"]
+dev = ["pytest>=8", "ruff>=0.5", "mypy>=1.10"]
+
+[project.scripts]
+# Une seule porte d'entrée unifiée (cf. docs/architecture.md — remplace le trio
+# repomap.py / gen_*.py / code_map.py éclaté du vault d'origine).
+codemap = "codemap.cli:main"
+
+[project.urls]
+Repository = "https://github.com/Avadis7860/code-map"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/codemap"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.11"
+packages = ["codemap"]
+mypy_path = "src"
+ignore_missing_imports = true  # tree-sitter est optionnel + typé de façon lâche
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

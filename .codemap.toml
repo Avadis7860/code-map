@@ -1,0 +1,36 @@
+# .codemap.toml — configuration d'un repo cible (échantillon commenté / valeurs = défauts).
+#
+# Ce fichier vit à la RACINE du repo que code-map indexe. Il remplace tout le vault-specific qui
+# était CÂBLÉ EN DUR dans l'outillage d'origine (PERIMETER, subsystem_of, sources de câblage). Sans
+# ce fichier, code-map applique des défauts génériques (tout le repo, sous-système = 1er segment de
+# chemin, pas de câblage non-import). Les flags CLI (`--root`, `--include`, `--out`) le surchargent.
+
+[perimeter]
+# Répertoires à indexer (relatifs à la racine). Vide/absent = racine entière.
+include = []
+# Répertoires exclus en plus des défauts (.git .venv node_modules __pycache__ dist build …).
+exclude = []
+
+[engines]
+# "auto" détecte py/ts selon les extensions présentes ; sinon "python", "ts", "both".
+select = "auto"
+
+[subsystem]
+# Comment regrouper les fichiers en sous-systèmes pour le rollup (`code-map.jsonl`).
+#   "top-segment" : 1er segment de chemin (défaut générique).
+#   "depth:N"     : N premiers segments.
+# `split` éclate certains préfixes à un niveau plus fin (ex. un monorepo `services/<svc>/…`
+# regroupé par service plutôt qu'en un seul bloc "services").
+strategy = "top-segment"
+split = []          # ex. ["services", "packages"]
+
+[wiring]
+# Détection du câblage NON-import (un fichier cité par chaîne de chemin, pas importé) — ex. un
+# script lancé en subprocess, référencé dans un JSON de config, un manifeste. Vide = désactivé.
+# Chaque source = un glob de fichiers texte scannés pour des littéraux de basename.
+sources = []        # ex. ["*.json", "config/**/*.yaml"]
+
+[git]
+# Enrichir chaque fichier de son dernier commit (nécessite le binaire git). Optionnel : off par
+# défaut pour rester utilisable hors dépôt git et sans shell-out (garantie multi-OS).
+last_commit = false

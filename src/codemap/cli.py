@@ -1,0 +1,145 @@
+"""cli — porte d'entrée unifiée `codemap` (remplace le trio repomap/gen_*/code_map du vault).
+
+Une commande, des sous-commandes, un `--root`, un `.codemap.toml`. Le câblage argparse est complet ici
+(la STRUCTURE de la CLI est figée) ; chaque handler délègue à sa couche. Les couches non encore portées
+lèvent `NotImplementedError` avec un pointeur de port — le squelette s'exécute et `--help` fonctionne.
+
+Sous-commandes :
+  build                    (re)construit tous les index (symboles + graphe + rollup), incrémental
+  map                      rend la carte markdown portable (stdout)
+  where <intention>        localise un symbole par intention
+  callers <cible>          qui appelle / importe une cible
+  imports <cible>          ce qu'une cible importe
+  subsystems               vue d'altitude des sous-systèmes
+  subsystem <nom>          détail d'un sous-système
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from codemap import __version__
+from codemap.config import Config
+from codemap.core import roots
+
+INDEX_DIRNAME = ".codemap"  # emplacement des index sous la racine du repo (correctif #7)
+
+
+def _resolve(root_opt: str | None) -> tuple[Path, Path, Config]:
+    """Résout (racine, dossier d'index, config) pour toute sous-commande."""
+    root = roots.project_root(root_opt)
+    return root, root / INDEX_DIRNAME, Config.load(root)
+
+
+def _emit(data: dict) -> int:
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_build(a: argparse.Namespace) -> int:
+    from codemap import rollup, symbols
+    from codemap.graph import build as graph_build
+
+    root, index_dir, cfg = _resolve(a.root)
+    include = a.include or cfg.include
+    symbols.build(root, index_dir, engines=[cfg.engines], include=include)
+    graph_build.generate(root, index_dir, cfg)
+    res = rollup.generate(root, index_dir, cfg, force=a.force)
+    return _emit({"built": True, "root": str(root), "index": str(index_dir), "rollup": res})
+
+
+def _cmd_map(a: argparse.Namespace) -> int:
+    from codemap import render
+
+    root, index_dir, cfg = _resolve(a.root)
+    res = render.build_repo_map(root, index_dir=index_dir, engine=cfg.engines,
+                                include=a.include or cfg.include,
+                                max_files=a.max_files, max_per_file=a.max_per_file)
+    if res.get("rendered") is None:
+        print("(aucun symbole indexé — repo vide, langage non couvert, ou extracteur absent)")
+        return 0
+    print(res["rendered"])
+    return 0
+
+
+def _cmd_where(a: argparse.Namespace) -> int:
+    from codemap import query
+    _, index_dir, _ = _resolve(a.root)
+    return _emit(query.where(index_dir, a.intent, kind=a.kind, top_k=a.top_k))
+
+
+def _cmd_callers(a: argparse.Namespace) -> int:
+    from codemap import query
+    _, index_dir, _ = _resolve(a.root)
+    return _emit(query.callers(index_dir, a.target))
+
+
+def _cmd_imports(a: argparse.Namespace) -> int:
+    from codemap import query
+    _, index_dir, _ = _resolve(a.root)
+    return _emit(query.imports(index_dir, a.target))
+
+
+def _cmd_subsystems(a: argparse.Namespace) -> int:
+    from codemap import query
+    _, index_dir, _ = _resolve(a.root)
+    return _emit(query.subsystems(index_dir))
+
+
+def _cmd_subsystem(a: argparse.Namespace) -> int:
+    from codemap import query
+    _, index_dir, _ = _resolve(a.root)
+    return _emit(query.subsystem(index_dir, a.name, with_symbols=a.symbols))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="codemap", description="carte de code déterministe multi-langage")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    ap.add_argument("--root", help="racine du repo (défaut : repère .codemap.toml/.git depuis le cwd)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    b = sub.add_parser("build", help="(re)construit les index")
+    b.add_argument("--include", nargs="*", help="globs POSIX d'inclusion (surcharge la config)")
+    b.add_argument("--force", action="store_true", help="ignore le skip d'idempotence")
+    b.set_defaults(func=_cmd_build)
+
+    m = sub.add_parser("map", help="carte markdown portable (stdout)")
+    m.add_argument("--include", nargs="*")
+    m.add_argument("--max-files", type=int, default=60)
+    m.add_argument("--max-per-file", type=int, default=14)
+    m.set_defaults(func=_cmd_map)
+
+    w = sub.add_parser("where", help="localise un symbole par intention")
+    w.add_argument("intent")
+    w.add_argument("--kind")
+    w.add_argument("--top-k", type=int, default=5)
+    w.set_defaults(func=_cmd_where)
+
+    c = sub.add_parser("callers", help="qui appelle / importe une cible")
+    c.add_argument("target")
+    c.set_defaults(func=_cmd_callers)
+
+    i = sub.add_parser("imports", help="ce qu'une cible importe")
+    i.add_argument("target")
+    i.set_defaults(func=_cmd_imports)
+
+    ss = sub.add_parser("subsystems", help="vue d'altitude des sous-systèmes")
+    ss.set_defaults(func=_cmd_subsystems)
+
+    s = sub.add_parser("subsystem", help="détail d'un sous-système")
+    s.add_argument("name")
+    s.add_argument("--symbols", action="store_true")
+    s.set_defaults(func=_cmd_subsystem)
+
+    return ap
+
+
+def main(argv=None) -> int:
+    ap = build_parser()
+    a = ap.parse_args(argv)
+    return a.func(a)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
