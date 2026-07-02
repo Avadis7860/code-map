@@ -2,7 +2,7 @@
 
 > Lu au début de **chaque** session dans ce repo. Persona `tool-builder`.
 > Ce fichier = **règles + index + outils**, PAS la spec. Le détail (mission, cadre verrouillé,
-> schémas, points faibles) vit dans `docs/` — lis-les, ne les recopie pas ici.
+> schémas, points faibles) vit dans `docs/` — **interroge-le** (`docsmap where`), ne le recopie pas ici.
 
 ## Règles (non négociables)
 
@@ -13,15 +13,26 @@
   `quality-gate`). Un acte irréversible (merge/destroy) = **feu vert humain, fail-closed**.
 - **Anti-boucle** : pas de signature d'API inventée « de mémoire » — lis la stdlib / le code / la doc.
   MCP `vault-catalogs` best-effort s'il est branché.
-- **Anti-archéologie** : quand `codemap` est fonctionnel, interroge-le (`where`/`callers`/`imports`) au
-  lieu de grep à l'aveugle.
+- **Anti-archéologie** : interroge les index au lieu de fouiller à l'aveugle — `codemap`
+  (`where`/`callers`/`imports`) pour le **code**, `docsmap where` pour la **prose** de `docs/` (ne la lis
+  jamais en bloc pour t'orienter).
 - **Invariants du cœur** (détail + correctif `#N` dans `docs/weak-points.md`) : cœur **stdlib-pur** (aucune
   dép obligatoire ; TS = extra `[ts]` à dégradation gracieuse) · **schéma JSONL = contrat figé** inter-repos
   (on change un *moteur*, pas un *schéma* → sinon bump + changelog) · **fraîcheur par hash** (jamais mtime) ·
   **jamais de cap silencieux** (toute borne se signale) · **rien de spécifique-projet en dur** (`.codemap.toml`).
 - Fixtures minuscules, **noms fictifs** (jamais un vrai basename de projet).
 
-## Index (la spec — lis-la avant de coder)
+## Index (interroge, ne lis pas en bloc)
+
+La spec vit dans `docs/`. **Ne la lis pas en bloc pour t'orienter** — `docs-map` (injecté, zéro-dép) répond
+à l'intention ; lis ensuite **seulement** la tranche `fichier:lignes` renvoyée :
+
+```
+docsmap where "<intention>"     # → docs/…:lignes de la section pertinente
+docsmap sections                # table des matières
+```
+
+Ce que couvre chaque doc (cibles de `docsmap where`) :
 
 - `docs/architecture.md` — intention, les couches, **frontières délibérées** (ce que ce repo n'est PAS),
   CLI unifié.
@@ -37,6 +48,7 @@
 - **Hook** (`.claude/hooks/post-edit-check.py`) : `py_compile` + `ruff` sur le `.py` touché à chaque édition.
 - **Persona** (`.claude/output-styles/tool-builder.md`) : posture outilleur déterministe.
 - **Auto-carte** : `codemap where/callers/imports/subsystems` sur ce repo même (l'outil s'auto-interroge).
+- **Carte de doc** : `docsmap where/sections/read/check` sur la prose `docs/` de ce repo (injecté, zéro-dép).
 - **Doc tierce** : MCP `vault-catalogs` (`query_catalog` scopé, `read_doc`) s'il est branché.
 
 ## Rapport au cockpit (auto-travaillable seul)

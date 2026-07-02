@@ -24,6 +24,12 @@ venv/
 *.symbols.jsonl
 
 # ============================================================
+# Index docs-map (sous <repo>/.docsmap/) — carte de doc dérivée, bâtie au setup.
+#   reconstructible par `docsmap build` → JAMAIS versionné
+# ============================================================
+.docsmap/
+
+# ============================================================
 # Claude — bundle committé (CLAUDE.md + .claude/) ; état LOCAL ignoré
 # ============================================================
 .claude/settings.local.json
