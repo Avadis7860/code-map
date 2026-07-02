@@ -24,9 +24,10 @@ Légende statut : ⬜ stub · 🟡 porté (test partiel) · ✅ porté + testé 
 | `engines/typescript_ts.py` | `lib/tsindex.py` | #1, D4 | ✅ |
 | `engines/__init__.py` | `repomap.detect_engines` | #1 | ✅ |
 | `symbols.py` | `lib/symindex.py` (build/query) | #1/#8, D1/D2/D3/R2/R4 | ✅ |
-| `graph/build.py` | `gen_scripts_index.py` | #3/#4/#5/#6/#7, **#14** | ✅ |
+| `graph/build.py` | `gen_scripts_index.py` | #3/#4/#5/#6/#7, **#14** | ✅ (+ `generate()` coordinateur py+ts) |
+| `graph/assemble.py` | (nouveau) | (partage py↔ts) | ✅ (câblage/orphelinage/sous-systèmes communs) |
 | `layout.py` (subsystem_of) | `gen_scripts_index.subsystem_of` | #4, D5 | ✅ (module neutre partagé graph↔rollup) |
-| `graph/typescript_imports.py` | (nouveau) | #9 | ⏸ (valider sur repo TS cobaye) |
+| `graph/typescript_imports.py` | (nouveau) | #9 | ✅ (validé sur cobaye réel `cockpit/web`) |
 | `rollup.py` | `gen_code_map.py` | #4/#7/#8 | ✅ |
 | `query.py` | `code_map.py` | #6, D7 | ✅ |
 | `render.py` | `lib/repomap.py` (rendu) | — | ✅ |
@@ -38,3 +39,20 @@ Légende statut : ⬜ stub · 🟡 porté (test partiel) · ✅ porté + testé 
 - [x] Déterminisme : deux builds → `symbols.jsonl` **et** manifest **byte-identiques** (WSL).
 - [x] Sans l'extra `[ts]` : repo TS → dégradation gracieuse (couvert par `test_typescript_ts::test_graceful_when_unavailable` ; E2E-uninstall non rejoué).
 - [ ] Déterminisme cross-OS : mêmes hashes de manifest sur WSL **et** Debian (reste à valider sur la VM Debian).
+
+## #9 — graphe d'imports TypeScript (livré 2026-07-02)
+
+`imports`/`callers`/`imported_by` marchent désormais **multi-langage** : `graph/typescript_imports.py`
+réutilise le parser tree-sitter de `engines/typescript_ts` (`_parsers()`) pour walker `import … from`,
+`export … from`, `import()` dynamique et `require()`, puis résout les spécifieurs — **alias tsconfig**
+(`@/*`→`src/*`, lus dans le vrai `tsconfig.json` du repo cible, JSONC-tolérant), **relatif**, **extensions**
+`.ts/.tsx/.mts/.cts` + **barrels** `index.*`. Bare packages ignorés (hors périmètre). `import type` = arête.
+`graph/build.py:generate()` devient **coordinateur** : fusionne les lignes py + ts en **un** `scripts.jsonl`
+selon `config.engines`, et trace `ts_available` au manifest (rebuild à l'install de `[ts]`, R2). Le
+câblage/orphelinage/sous-systèmes est **partagé** (`graph/assemble.py`) — un `.py` et un `.ts` jugés par la
+même règle. **Vérif** : 50 tests (7 nouveaux : dégradation gracieuse + alias/relatif/barrel/`import type`/
+`import()`/orphelin/pairing + fusion py+ts), ruff+mypy clean. **Cobaye réel `cockpit/web`** (49 fichiers TS
+graphés) : `callers src/lib/ws.ts` → `useDispatchStream` + `TerminalPane` + `ws.test.ts` ; `imports
+src/pages/TerminalTab.tsx` → résout l'`import()` lazy vers `TerminalPane.tsx` + le barrel `@/components/ui`
+vers `index.ts` ; `scripts.jsonl` **byte-identique** sur deux builds. Reste (différé, hors passe) :
+déterminisme byte-identique **Debian**.

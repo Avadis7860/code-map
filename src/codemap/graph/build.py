@@ -1,4 +1,4 @@
-"""build — graphe d'imports Python + câblage + cycle de vie → `scripts.jsonl`.
+"""build — graphe d'imports Python + coordinateur multi-langage → `scripts.jsonl`.
 
 Port de vault `gen_scripts_index.py`, DÉCOUPLÉ du vault (correctifs #3/#4/#5/#6/#7, D6) :
   - périmètre = `config.include`/`config.exclude` via `core.walk` (plus de `PERIMETER` en dur) ;
@@ -6,9 +6,11 @@ Port de vault `gen_scripts_index.py`, DÉCOUPLÉ du vault (correctifs #3/#4/#5/#
     (cas subprocess, toujours actif car générique et sans vault) — remplace settings/skills/git en dur ;
   - plus de `@contract.command` ni `roots.vault_root` ; `subsystem_of` vient de `codemap.layout`.
 
-Produit 1 ligne/fichier `.py` : `imports` (AST local), `imported_by` (inverse), `wired_in` (basename cité
-par chaîne de chemin dans une source de câblage), `kind`, `status`, `is_orphan`, `test`. Manifest de SHA
-sources (`core.hashing`) → fraîcheur par hash. Mécanique pure : détecte l'orphelinage, jamais la suppression.
+`build()` produit les lignes Python ; `generate()` **fusionne** Python + TypeScript (#9, via
+`typescript_imports.build`) en UN seul `scripts.jsonl` selon `config.engines`. L'assemblage commun
+(câblage, orphelinage, sous-systèmes) vit dans `graph/assemble.py`. Manifest de SHA sources
+(`core.hashing`) → fraîcheur par hash ; trace `engines`+dispo tree-sitter (R2) pour rebuild à l'install de
+`[ts]`. Mécanique pure : détecte l'orphelinage, jamais la suppression.
 """
 from __future__ import annotations
 
@@ -21,11 +23,12 @@ from codemap.config import Config
 from codemap.core.hashing import sha_text
 from codemap.core.jsonl import write_jsonl
 from codemap.core.walk import iter_files
+from codemap.graph import typescript_imports
+from codemap.graph.assemble import Wiring, assemble_rows
 from codemap.layout import subsystem_of
 
 _MAIN_RE = re.compile(r"""if\s+__name__\s*==\s*["']__main__["']""")
 _DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}_")
-EXEMPT_KINDS = frozenset({"test", "migration", "fixture"})
 
 
 def infer_kind(rel: str, src: str) -> str:
@@ -82,11 +85,16 @@ def _str_literals(src: str) -> set[str]:
             if isinstance(n, ast.Constant) and isinstance(n.value, str)}
 
 
+def _py_pairs(root: Path, config: Config) -> list[tuple[Path, str]]:
+    """Fichiers .py du périmètre (énumération unique, réutilisée par build() et le manifest)."""
+    return list(iter_files(root, suffixes=(".py",), include=config.include,
+                           extra_exclude=set(config.exclude)))
+
+
 def build(root: Path, config: Config) -> list[dict]:
     """Construit les records `scripts.jsonl` (1/fichier `.py`) pour le périmètre de `config`."""
     root = Path(root)
-    exclude = set(config.exclude)
-    pairs = list(iter_files(root, suffixes=(".py",), include=config.include, extra_exclude=exclude))
+    pairs = _py_pairs(root, config)
     rels = [rel for _, rel in pairs]
     srcs = {rel: p.read_text(encoding="utf-8", errors="replace") for p, rel in pairs}
 
@@ -105,7 +113,7 @@ def build(root: Path, config: Config) -> list[dict]:
             importers[t].add(r)
 
     # sources de câblage (non-import) : (id_source, texte, sous-système, littéraux .py | None)
-    wiring: list[tuple[str, str, str, set[str] | None]] = []
+    wiring: list[Wiring] = []
     for glob in config.wiring_sources:  # externes (D6) — remplace settings/skills/git en dur
         for p in sorted(root.glob(glob)):
             if p.is_file():
@@ -115,60 +123,49 @@ def build(root: Path, config: Config) -> list[dict]:
     for r in rels:  # intra-périmètre : un .py cite le basename d'un autre (subprocess) — toujours actif
         wiring.append((r, srcs[r], subsystem_of(r, config), _str_literals(srcs[r])))
 
-    rows: list[dict] = []
-    for r in rels:
-        name = Path(r).name
-        kind = infer_kind(r, srcs[r])
-        consumer_src: dict[str, str] = {imp: subsystem_of(imp, config) for imp in importers[r]}
-        needle = "/" + name
-        generic = name == "__init__.py"  # basename générique : pas de câblage par basename
-        for sid, text, sub, literals in wiring:
-            if sid == r:
-                continue
-            if not generic and (needle in text or (literals is not None and name in literals)):
-                consumer_src.setdefault(sid, sub)
-        subsystems = sorted(set(consumer_src.values()))
-        consumers = len(consumer_src)
-
-        if kind in EXEMPT_KINDS:
-            is_orphan, status = False, "exempt"
-        elif consumers == 0:
-            is_orphan, status = True, "orphan"
-        elif len(subsystems) >= 2:
-            is_orphan, status = False, "multi-tool"
-        else:
-            is_orphan, status = False, "indispensable"
-
-        test = stem_to_rels.get(f"test_{Path(r).stem}")
-        rows.append({
-            "path": r,
-            "kind": kind,
-            "imports": sorted(imports[r]),
-            "imported_by": sorted(importers[r]),
-            "wired_in": sorted(s for s in consumer_src if s not in importers[r]),
-            "consumers": consumers,
-            "subsystems": subsystems,
-            "status": status,
-            "is_orphan": is_orphan,
-            "test": test[0] if test else None,
-        })
-    return rows
+    kinds = {r: infer_kind(r, srcs[r]) for r in rels}
+    tests = {r: (pair[0] if (pair := stem_to_rels.get(f"test_{Path(r).stem}")) else None) for r in rels}
+    return assemble_rows(rels, imports, importers, wiring, kinds, tests, config=config)
 
 
-def generate(root: Path, out_dir: Path, config: Config) -> dict:
-    """Écrit `scripts.jsonl` + `scripts.manifest.json` (SHA sources) ; renvoie un résumé."""
-    root, out_dir = Path(root), Path(out_dir)
-    rows = build(root, config)
-    write_jsonl(out_dir / "scripts.jsonl", rows)
-    # Manifest : MÊME énumération que build() → ensemble hashé == ensemble indexé (fraîcheur par hash).
-    exclude = set(config.exclude)
-    sources = {rel: sha_text(p.read_text(encoding="utf-8", errors="replace"))
-               for p, rel in iter_files(root, suffixes=(".py",), include=config.include,
-                                        extra_exclude=exclude)}
-    (out_dir / "scripts.manifest.json").write_text(
-        json.dumps({"sources": sources}, indent=2, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+def _summary(rows: list[dict]) -> dict:
     by_status: dict[str, int] = {}
     for r in rows:
         by_status[r["status"]] = by_status.get(r["status"], 0) + 1
     return {"count": len(rows), "by_status": by_status,
             "orphans": [r["path"] for r in rows if r["is_orphan"]]}
+
+
+def generate(root: Path, out_dir: Path, config: Config) -> dict:
+    """Écrit `scripts.jsonl` (Python + TypeScript fusionnés) + `scripts.manifest.json` ; renvoie un résumé.
+
+    Les langages actifs viennent de `config.engines` (`auto|python|ts|both`). Le graphe TS (#9) n'est
+    ajouté que si tree-sitter est disponible ; sa dispo est tracée dans le manifest pour qu'un `.ts` graphé
+    sans arêtes (faute de `[ts]`) soit re-généré après installation (R2, comme `symbols.build`)."""
+    from codemap.engines import resolve_engines  # local : évite de tirer les extracteurs à l'import
+
+    root, out_dir = Path(root), Path(out_dir)
+    keys = resolve_engines(root, config.engines)
+
+    rows: list[dict] = []
+    sources: dict[str, str] = {}
+    ts_available = False
+
+    if "python" in keys:
+        rows += build(root, config)
+        for p, rel in _py_pairs(root, config):
+            sources[rel] = sha_text(p.read_text(encoding="utf-8", errors="replace"))
+
+    if "ts" in keys:
+        rows += typescript_imports.build(root, config)
+        ts_available = typescript_imports.available()
+        for p, rel in typescript_imports.ts_pairs(root, config):
+            sources[rel] = sha_text(p.read_text(encoding="utf-8", errors="replace"))
+
+    write_jsonl(out_dir / "scripts.jsonl", rows)
+    # Manifest : MÊME énumération que build() → ensemble hashé == ensemble indexé (fraîcheur par hash).
+    # `engines`/`ts_available` : la dispo tree-sitter fait partie de la signature (R2).
+    (out_dir / "scripts.manifest.json").write_text(
+        json.dumps({"engines": keys, "ts_available": ts_available, "sources": sources},
+                   indent=2, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    return _summary(rows)

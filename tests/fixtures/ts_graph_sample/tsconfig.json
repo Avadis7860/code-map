@@ -1,0 +1,9 @@
+{
+  // tsconfig du cobaye de test — JSONC (commentaire + virgule traînante) volontaire pour exercer _strip_jsonc
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"],
+    },
+  },
+}

@@ -27,12 +27,15 @@ le manifest reste byte-identique WSL/Debian/macOS. `engines`+`available` = signa
 si elle change entre deux builds (ex. tree-sitter installé entre-temps), la réutilisation par hash est
 invalidée (re-parse forcé) — sinon un `.ts` hashé à 0 symbole resterait vide.
 
-## `scripts.jsonl` — 1 ligne par fichier (graphe d'imports + cycle de vie)
+## `scripts.jsonl` — 1 ligne par fichier (graphe d'imports + cycle de vie), **multi-langage**
+
+Une seule et même forme de ligne pour Python **et** TypeScript (fusionnés dans un unique fichier) : les
+consommateurs (`query`, `rollup`) lisent les champs de façon opaque, sans jamais supposer l'extension.
 
 ```json
 {
   "path": "src/codemap/rollup.py",
-  "kind": "lib",               // lib | cli | hook | test | migration | fixture
+  "kind": "lib",               // py: lib|cli|hook|test|migration|fixture · ts: lib|test
   "imports": ["src/codemap/symbols.py"],       // arêtes directes (résolues au périmètre)
   "imported_by": ["src/codemap/query.py"],     // arêtes inverses
   "wired_in": ["config/pipeline.json"],        // câblage NON-import (basename cité par chaîne de chemin)
@@ -40,11 +43,20 @@ invalidée (re-parse forcé) — sinon un `.ts` hashé à 0 symbole resterait vi
   "subsystems": ["query", "rollup"],           // sous-systèmes qui le consomment
   "status": "indispensable",   // multi-tool | indispensable | orphan | exempt
   "is_orphan": false,
-  "test": "tests/test_rollup.py"               // test associé (par convention test_<stem>) ou null
+  "test": "tests/test_rollup.py"               // test associé (py: test_<stem> · ts: <stem>.test) ou null
 }
 ```
-Accompagné de `scripts.manifest.json` : `{sources: {rel: sha}}` → fraîcheur par hash (pas de faux-rouge
-mtime après un checkout/merge).
+
+**Résolution des arêtes par langage** (même schéma de sortie) :
+- **Python** (`graph/build.py`) : imports AST résolus par **stem** de module au périmètre.
+- **TypeScript** (`graph/typescript_imports.py`, tree-sitter) : `import … from`, `export … from`,
+  `import()` dynamique, `require()` ; spécifieur résolu via **alias tsconfig** (`@/*`→`src/*`, lus dans le
+  `tsconfig.json` du repo cible), **relatif**, **extensions** `.ts/.tsx/.mts/.cts` puis **barrels**
+  `index.*`. Bare packages (`react`, CSS d'un package) ignorés (hors périmètre). `import type` = arête.
+
+Accompagné de `scripts.manifest.json` : `{engines, ts_available, sources: {rel: sha}}` → fraîcheur par hash
+(pas de faux-rouge mtime après checkout/merge) ; `engines`+`ts_available` font partie de la signature (un
+`.ts` graphé sans arêtes faute de tree-sitter est re-généré après installation de `[ts]`).
 
 ## `code-map.jsonl` — 1 ligne par sous-système (rollup, versionné)
 
