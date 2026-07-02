@@ -20,9 +20,12 @@ que le consommateur sache quel extracteur l'a produit.
   "hash": "sha256 du segment source du symbole"
 }
 ```
-Accompagné de `symbols.manifest.json` : `{engine, project_root, langs, file_count, symbol_count,
+Accompagné de `symbols.manifest.json` : `{engines, available, langs, file_count, symbol_count,
 file_hashes: {rel: sha}}`. `file_hashes` pilote le build **incrémental** (fichier inchangé → symboles
-réutilisés).
+réutilisés). **Pas de `project_root` absolu** (R4) : ce serait le seul champ non déterministe cross-OS ;
+le manifest reste byte-identique WSL/Debian/macOS. `engines`+`available` = signature de dispo des moteurs :
+si elle change entre deux builds (ex. tree-sitter installé entre-temps), la réutilisation par hash est
+invalidée (re-parse forcé) — sinon un `.ts` hashé à 0 symbole resterait vide.
 
 ## `scripts.jsonl` — 1 ligne par fichier (graphe d'imports + cycle de vie)
 

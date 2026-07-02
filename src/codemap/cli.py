@@ -96,38 +96,41 @@ def _cmd_subsystem(a: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="codemap", description="carte de code déterministe multi-langage")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    ap.add_argument("--root", help="racine du repo (défaut : repère .codemap.toml/.git depuis le cwd)")
+    # `--root` partagé par TOUTES les sous-commandes (parent parser) → `codemap build --root .` marche
+    # (forme naturelle), pas seulement `codemap --root . build`.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--root", help="racine du repo (défaut : repère .codemap.toml/.git depuis le cwd)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    b = sub.add_parser("build", help="(re)construit les index")
+    b = sub.add_parser("build", parents=[common], help="(re)construit les index")
     b.add_argument("--include", nargs="*", help="globs POSIX d'inclusion (surcharge la config)")
     b.add_argument("--force", action="store_true", help="ignore le skip d'idempotence")
     b.set_defaults(func=_cmd_build)
 
-    m = sub.add_parser("map", help="carte markdown portable (stdout)")
+    m = sub.add_parser("map", parents=[common], help="carte markdown portable (stdout)")
     m.add_argument("--include", nargs="*")
     m.add_argument("--max-files", type=int, default=60)
     m.add_argument("--max-per-file", type=int, default=14)
     m.set_defaults(func=_cmd_map)
 
-    w = sub.add_parser("where", help="localise un symbole par intention")
+    w = sub.add_parser("where", parents=[common], help="localise un symbole par intention")
     w.add_argument("intent")
     w.add_argument("--kind")
     w.add_argument("--top-k", type=int, default=5)
     w.set_defaults(func=_cmd_where)
 
-    c = sub.add_parser("callers", help="qui appelle / importe une cible")
+    c = sub.add_parser("callers", parents=[common], help="qui appelle / importe une cible")
     c.add_argument("target")
     c.set_defaults(func=_cmd_callers)
 
-    i = sub.add_parser("imports", help="ce qu'une cible importe")
+    i = sub.add_parser("imports", parents=[common], help="ce qu'une cible importe")
     i.add_argument("target")
     i.set_defaults(func=_cmd_imports)
 
-    ss = sub.add_parser("subsystems", help="vue d'altitude des sous-systèmes")
+    ss = sub.add_parser("subsystems", parents=[common], help="vue d'altitude des sous-systèmes")
     ss.set_defaults(func=_cmd_subsystems)
 
-    s = sub.add_parser("subsystem", help="détail d'un sous-système")
+    s = sub.add_parser("subsystem", parents=[common], help="détail d'un sous-système")
     s.add_argument("name")
     s.add_argument("--symbols", action="store_true")
     s.set_defaults(func=_cmd_subsystem)

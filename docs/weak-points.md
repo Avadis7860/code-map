@@ -19,6 +19,7 @@ appliquer le correctif de sa ligne.
 | 11 | **Déterminisme cross-OS non garanti** : hash sensible aux CRLF selon `core.autocrlf`. | `core/hashing.py` | Lecture newline-universelle + `.gitattributes eol=lf` → hash stable multi-OS (voir `multi-os.md`). | `core/hashing.py`, `.gitattributes` |
 | 12 | **Pas de packaging** : invoqué par chemin, pas de version, pas d'entry point. | (tout) | `pyproject.toml` (hatchling, src-layout), `console_scripts = codemap`, extras `[ts]`/`[dev]`, version. | `pyproject.toml` |
 | 13 | **Aucun test packagé** : les tests vivaient dispersés dans le vault. | (tout) | Suite `tests/` avec fixtures py+ts minimales, exécutable par `pytest`. | `tests/` |
+| 14 | **Graphe d'imports aveugle aux imports package pointés** : `local_imports` prenait le **1er** segment (`import a.b.c` → `a`) — correct pour le layout plat `sys.path` du vault, mais `from codemap.symbols import X` restait non résolu une fois le vrai package en place (conséquence directe de #1). Surfacé au smoke E2E. | `gen_scripts_index.local_imports` | Résolution sur le **dernier** segment du module (`import pkg.sub.mod` → `mod`) ; équivalent au cas plat, correct pour un package. | `graph/build.py` |
 
 ## Non-changements délibérés (ce qui était déjà bon)
 

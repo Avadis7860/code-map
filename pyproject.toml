@@ -49,3 +49,6 @@ ignore_missing_imports = true  # tree-sitter est optionnel + typé de façon lâ
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+# Les fixtures contiennent des .py d'échantillon (dont des `test_*.py` pour tester le pairing du
+# graphe) qui NE sont PAS des tests à collecter — on lit ces fichiers, on ne les exécute pas.
+norecursedirs = ["fixtures"]

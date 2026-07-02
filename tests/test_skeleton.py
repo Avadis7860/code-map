@@ -44,8 +44,8 @@ def test_core_socle_is_functional(tmp_path: Path):
     assert roots.project_root(start=tmp_path) == tmp_path.resolve()
 
 
-@pytest.mark.parametrize("layer", ["symbols", "rollup", "render", "query"])
-def test_higher_layers_are_stubbed_pending_port(layer: str):
-    """Les couches hautes existent et s'importent, même si leur logique n'est pas encore portée."""
+@pytest.mark.parametrize("layer", ["symbols", "rollup", "render", "query", "graph.build", "layout"])
+def test_layers_import(layer: str):
+    """Les couches s'importent (portées — cf. tests dédiés par couche pour la correction)."""
     mod = __import__(f"codemap.{layer}", fromlist=["_"])
     assert mod is not None
