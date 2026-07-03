@@ -4,6 +4,20 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Ajouté (durcissement P1 — extraction récursive & parse-once)
+- **Extraction Python récursive** (`engines/python_ast.py`, schema **1.1.0**) : descente dans toutes les
+  portées → fonctions/classes **imbriquées** (closures, `scope` = qualname pointé), **champs de classe**
+  annotés (`kind:"field"` — les dataclasses/TypedDict cessent d'être des coquilles vides), **décorateurs**
+  (champ `decorators`), **type aliases** Python (`kind:"type"`), marqueur **async**, définitions
+  **conditionnelles** (`if TYPE_CHECKING`/`try`). Additif : aucun champ figé retiré.
+- **`schema_version`** dans chaque manifest (`symbols`/`scripts`/`calls`/`code-map`) — socle de négociation
+  de contrat inter-repos.
+
+### Performance (P1)
+- **Parse-once** (`core/pyast.py`) : un fichier n'est `ast.parse`é qu'**une seule fois par build**, partagé
+  par symboles + graphe d'imports + calls + découverte d'entry points (fin des 4-5× re-parse). Cache par
+  hash de contenu → jamais de résultat périmé ; vidé en tête de `codemap build`.
+
 ### Corrigé
 - **Dégradation gracieuse sur index absent** : un verbe de lecture (`where`/`callers`/`imports`/
   `subsystems`/`subsystem`) lancé sans `.codemap/` bâti rend désormais un message actionnable

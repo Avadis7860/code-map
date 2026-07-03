@@ -6,21 +6,27 @@ au même schéma ; rien d'autre ne change. Voir `docs/schema-contract.md`.
 """
 from __future__ import annotations
 
-from typing import Protocol, TypedDict
+from typing import NotRequired, Protocol, TypedDict
 
 
 class Symbol(TypedDict):
-    """Un symbole exporté par un extracteur (schéma figé — cf. docs/schema-contract.md)."""
+    """Un symbole exporté par un extracteur (schéma figé — cf. docs/schema-contract.md).
+
+    Évolution **additive** (schema 1.1) : `kind` accepte désormais `field` (attribut/champ de classe) ;
+    `scope` peut être un **qualname pointé** pour un symbole imbriqué (`Outer.Inner`, `factory`) ;
+    `decorators` (optionnel, présent si non vide) porte les décorateurs unparse'd. Aucun champ retiré.
+    """
 
     name: str
-    kind: str          # function | method | class | type | const | module
+    kind: str          # function | method | class | type | const | field | module
     signature: str
     file: str          # chemin POSIX relatif à la racine indexée
     line: int
-    scope: str         # "module" ou nom de la classe conteneuse
+    scope: str         # "module", nom de classe, ou qualname pointé de la portée englobante
     lang: str          # python | typescript
     lead: str          # 1re ligne de docstring/JSDoc, ≤80c
     hash: str          # sha256 du segment source du symbole
+    decorators: NotRequired[list[str]]  # décorateurs unparse'd (absent si aucun) — additif 1.1
 
 
 class Extractor(Protocol):

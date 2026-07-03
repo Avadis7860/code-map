@@ -8,3 +8,10 @@ API publique stable (re-exports) : à compléter au fil de l'extraction, outil p
 from __future__ import annotations
 
 __version__ = "0.1.0"
+
+# Version du CONTRAT de schéma (jsonl + manifests), distincte de la version du package. Évolution
+# **additive** : bump mineur quand on AJOUTE un `kind`/champ (jamais de retrait/renommage d'un champ figé).
+# Exposée dans chaque manifest (`schema_version`) pour qu'un consommateur négocie (cf. docs/schema-contract).
+# 1.1.0 : ajout des symboles imbriqués (closures/classes), champs de classe (`kind:"field"`), décorateurs,
+# type aliases Python (`kind:"type"`), marqueur async — tous additifs.
+SCHEMA_VERSION = "1.1.0"

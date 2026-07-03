@@ -17,6 +17,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from codemap import SCHEMA_VERSION
 from codemap.config import Config
 from codemap.core.hashing import sha_text
 from codemap.core.jsonl import read_jsonl, write_jsonl
@@ -115,6 +116,7 @@ def generate(root: Path, index_dir: Path, config: Config, *, force: bool = False
     rows = build_map(symbols, scripts, config)
     write_jsonl(map_path, rows)
     manifest: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
         "engine": ENGINE,
         "sources": sources_sha,
         "subsystem_count": len(rows),

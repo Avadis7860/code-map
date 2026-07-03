@@ -39,11 +39,13 @@ def _emit(data: dict) -> int:
 
 def _cmd_build(a: argparse.Namespace) -> int:
     from codemap import rollup, symbols
+    from codemap.core.pyast import clear_cache
     from codemap.graph import build as graph_build
     from codemap.graph import calls as graph_calls
 
     root, index_dir, cfg = _resolve(a.root)
     include = a.include or cfg.include
+    clear_cache()  # borne la mémoire du cache d'AST à un build (le parse-once vit le temps du build)
     symbols.build(root, index_dir, engines=[cfg.engines], include=include)
     graph_build.generate(root, index_dir, cfg)
     # calls.jsonl (graphe d'exécution ordonné) : APRÈS symbols (résolution des callees) + graph (périmètre),

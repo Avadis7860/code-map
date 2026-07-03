@@ -22,6 +22,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, cast
 
+from codemap import SCHEMA_VERSION
 from codemap.core.hashing import sha_text
 from codemap.core.jsonl import read_jsonl, write_jsonl
 from codemap.core.walk import iter_files
@@ -127,6 +128,7 @@ def build(root: Path, out_dir: Path, *, engines: list[str], include: list[str] |
 
     write_jsonl(sym_path, all_syms)
     manifest = {
+        "schema_version": SCHEMA_VERSION,
         "engines": keys,
         "available": available,
         "langs": sorted(langs_seen),

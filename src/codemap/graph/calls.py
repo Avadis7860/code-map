@@ -19,9 +19,11 @@ import builtins
 import json
 from pathlib import Path
 
+from codemap import SCHEMA_VERSION
 from codemap.config import Config
 from codemap.core.hashing import sha_text
 from codemap.core.jsonl import write_jsonl
+from codemap.core.pyast import parse_cached
 from codemap.graph.build import _py_pairs
 from codemap.symbols import load_symbols
 
@@ -310,9 +312,8 @@ def find_entrypoints(root: Path, config: Config) -> list[dict]:
     root = Path(root)
     eps: list[dict] = []
     for p, rel in _py_pairs(root, config):
-        try:
-            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
-        except SyntaxError:
+        tree = parse_cached(p.read_text(encoding="utf-8", errors="replace"))  # parse-once
+        if tree is None:
             continue
         for qualname, _cls, fn in _caller_bodies(tree):
             for dec in getattr(fn, "decorator_list", []):
@@ -384,9 +385,8 @@ def build(root: Path, config: Config, symbols: list[dict]) -> list[dict]:
 
     rows: list[dict] = []
     for p, rel in pairs:
-        try:
-            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
-        except SyntaxError:
+        tree = parse_cached(p.read_text(encoding="utf-8", errors="replace"))  # parse-once
+        if tree is None:
             continue  # best-effort, comme les autres moteurs
         modules, names = _import_tables(tree, stems)
         for qualname, cls, fn in _caller_bodies(tree):
@@ -422,6 +422,7 @@ def generate(root: Path, out_dir: Path, config: Config) -> dict:
 
     write_jsonl(out_dir / "calls.jsonl", rows)
     manifest = {
+        "schema_version": SCHEMA_VERSION,
         "engine": ENGINE,
         "sources": sources,
         "edges_resolved": resolved,

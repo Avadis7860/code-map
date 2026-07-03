@@ -27,4 +27,21 @@ appliquer le correctif de sa ligne.
 - **Build incrémental par hash de fichier** — conservé tel quel (juste rendu déterministe cross-OS, #11).
 - **Dégradation gracieuse tree-sitter** — conservée (best-effort, jamais d'exception remontée).
 - **Rendu borné avec troncatures signalées** (jamais de cap silencieux) — conservé.
-- **Schémas `symbols.jsonl` / `scripts.jsonl` / `code-map.jsonl`** — figés, inchangés (contrat).
+- **Schémas `symbols.jsonl` / `scripts.jsonl` / `code-map.jsonl`** — figés ; évolution **additive** only
+  (voir ci-dessous, schema 1.1).
+
+## Durcissement post-port (roadmap `codemap-hardening`)
+
+Passe d'amélioration de fond au-delà de la dette de port (étude 2026-07-04). **P1 livré** :
+- **Extraction Python récursive** (schema 1.1) : closures/classes imbriquées, champs de classe
+  (`kind:"field"`), décorateurs, type aliases, async — l'extracteur ne s'arrêtait qu'à `tree.body` + 1
+  niveau de classe (`FunctionDef` seuls), ce qui rendait les dataclasses vides et **omettait en silence les
+  appels de closures** dans le call-graph.
+- **Parse-once** (`core/pyast.py`) : un même fichier était `ast.parse`é 4-5× par build (symboles, imports,
+  littéraux, calls, entry points) — désormais une fois, cache par hash de contenu.
+- **`schema_version`** dans les manifests (négociation de contrat).
+
+**Restant (P2→P7)** : découverte d'entry points argparse/click/typer · résolution d'appels (closures,
+alias, inférence de type locale) · perf/incrémentalité (walk prunant `node_modules`, incrémental
+scripts+calls) · hygiène config (`--out`, `config.exclude` sur symboles, `.gitignore`) · DX-requête
+(callers transitifs, `where` enrichi) · parité TypeScript (`calls-ts-v1`, barrels).

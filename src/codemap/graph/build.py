@@ -19,9 +19,11 @@ import json
 import re
 from pathlib import Path
 
+from codemap import SCHEMA_VERSION
 from codemap.config import Config
 from codemap.core.hashing import sha_text
 from codemap.core.jsonl import write_jsonl
+from codemap.core.pyast import parse_cached
 from codemap.core.walk import iter_files
 from codemap.graph import typescript_imports
 from codemap.graph.assemble import Wiring, assemble_rows
@@ -49,9 +51,8 @@ def infer_kind(rel: str, src: str) -> str:
 
 def local_imports(src: str, stems: set[str]) -> set[str]:
     """Stems de modules importés qui résolvent vers un fichier DU PÉRIMÈTRE."""
-    try:
-        tree = ast.parse(src)
-    except SyntaxError:
+    tree = parse_cached(src)   # parse-once (partagé avec symbols/calls/entrypoints)
+    if tree is None:
         return set()
     found: set[str] = set()
     for node in ast.walk(tree):
@@ -77,9 +78,8 @@ def local_imports(src: str, stems: set[str]) -> set[str]:
 def _str_literals(src: str) -> set[str]:
     """Littéraux de chaîne d'un .py (un chemin construit par `Path("x.py")` apparaît en littéral nu ;
     la prose de docstring n'égale jamais le basename exact → pas de faux câblage narratif)."""
-    try:
-        tree = ast.parse(src)
-    except SyntaxError:
+    tree = parse_cached(src)   # parse-once (même arbre que local_imports sur ce fichier)
+    if tree is None:
         return set()
     return {n.value for n in ast.walk(tree)
             if isinstance(n, ast.Constant) and isinstance(n.value, str)}
@@ -166,6 +166,7 @@ def generate(root: Path, out_dir: Path, config: Config) -> dict:
     # Manifest : MÊME énumération que build() → ensemble hashé == ensemble indexé (fraîcheur par hash).
     # `engines`/`ts_available` : la dispo tree-sitter fait partie de la signature (R2).
     (out_dir / "scripts.manifest.json").write_text(
-        json.dumps({"engines": keys, "ts_available": ts_available, "sources": sources},
+        json.dumps({"schema_version": SCHEMA_VERSION, "engines": keys,
+                    "ts_available": ts_available, "sources": sources},
                    indent=2, ensure_ascii=False, sort_keys=True), encoding="utf-8")
     return _summary(rows)

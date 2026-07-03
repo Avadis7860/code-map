@@ -10,18 +10,27 @@ que le consommateur sache quel extracteur l'a produit.
 ```json
 {
   "name": "build_map",
-  "kind": "function",          // function | method | class | type | const | module
+  "kind": "function",          // function | method | class | type | const | field | module
   "signature": "build_map(symbols: list, scripts: list) -> list",
   "file": "src/codemap/rollup.py",  // chemin POSIX relatif à la racine indexée
   "line": 73,
-  "scope": "module",           // "module" ou nom de la classe conteneuse
+  "scope": "module",           // "module", nom de classe, ou qualname POINTÉ pour un symbole imbriqué (Outer.Inner, factory)
   "lang": "python",            // python | typescript
   "lead": "Join symboles × graphe → 1 record par sous-système.",  // 1re ligne de docstring/JSDoc, ≤80c
-  "hash": "sha256 du segment source du symbole"
+  "hash": "sha256 du segment source du symbole",
+  "decorators": ["dataclass"]  // OPTIONNEL (présent si non vide) — décorateurs unparse'd · additif schema 1.1
 }
 ```
-Accompagné de `symbols.manifest.json` : `{engines, available, langs, file_count, symbol_count,
-file_hashes: {rel: sha}}`. `file_hashes` pilote le build **incrémental** (fichier inchangé → symboles
+**Extraction récursive (schema 1.1)** : l'extracteur Python descend dans TOUTES les portées → fonctions/
+classes **imbriquées** (closures incluses, `scope` = qualname pointé), **champs de classe** annotés
+(`kind:"field"`, ex. dataclass/TypedDict), **décorateurs** (`decorators`), **type aliases** Python
+(`kind:"type"`), marqueur **async** (préfixe `async ` dans la signature), définitions **conditionnelles**
+(`if TYPE_CHECKING`/`try`). Évolution **additive** : aucun champ retiré/renommé ; un consommateur 1.0
+ignore simplement `decorators` et les nouveaux `kind`.
+
+Accompagné de `symbols.manifest.json` : `{schema_version, engines, available, langs, file_count,
+symbol_count, file_hashes: {rel: sha}}`. `schema_version` (**1.1.0**, présent aussi dans les manifests
+`scripts`/`calls`/`code-map`) permet à un consommateur de négocier le contrat. `file_hashes` pilote le build **incrémental** (fichier inchangé → symboles
 réutilisés). **Pas de `project_root` absolu** (R4) : ce serait le seul champ non déterministe cross-OS ;
 le manifest reste byte-identique WSL/Debian/macOS. `engines`+`available` = signature de dispo des moteurs :
 si elle change entre deux builds (ex. tree-sitter installé entre-temps), la réutilisation par hash est
