@@ -288,9 +288,13 @@ def _call_via(call: ast.Call, attr: str | None) -> str:
 
 # ---------- découverte des points d'entrée (racines de flot) ----------
 
-# Méthodes de décorateur de route (FastAPI/Flask/Starlette…) → une fonction décorée = une opération.
+# Décorateurs de route (FastAPI/Flask/Starlette…) → une fonction décorée = une opération HTTP.
 _ROUTE_METHODS = frozenset({"get", "post", "put", "delete", "patch", "head", "options",
                             "websocket", "route"})
+# Décorateurs de verbe CLI (click/typer : `@app.command()`, `@cli.command("name")`).
+_CMD_METHODS = frozenset({"command"})
+# Enregistrement FONCTIONNEL de route (non-décorateur) : `app.add_url_rule/add_api_route/add_route(path, fn)`.
+_ROUTE_REGISTER = frozenset({"add_url_rule", "add_api_route", "add_route"})
 
 
 def _route_of(dec: ast.expr) -> tuple[str, str] | None:
@@ -304,11 +308,109 @@ def _route_of(dec: ast.expr) -> tuple[str, str] | None:
     return None
 
 
+def _command_of(dec: ast.expr, default: str) -> str | None:
+    """Nom du verbe si `dec` est `@<x>.command` / `@<x>.command("name")` (click/typer) — sinon None."""
+    target = dec.func if isinstance(dec, ast.Call) else dec
+    if not (isinstance(target, ast.Attribute) and target.attr in _CMD_METHODS):
+        return None
+    if isinstance(dec, ast.Call):
+        if dec.args and isinstance(dec.args[0], ast.Constant) and isinstance(dec.args[0].value, str):
+            return dec.args[0].value
+        for kw in dec.keywords:
+            if kw.arg == "name" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                return kw.value.value
+    return default
+
+
+def _argparse_verbs(tree: ast.Module, rel: str) -> list[dict]:
+    """argparse : `v = <x>.add_parser("verb", …)` (liaison locale) puis `v.set_defaults(func=NAME)`
+    → une opération `cli:verb` de racine `NAME`. Gère aussi la forme chaînée `add_parser(...).set_defaults`.
+    C'est le pattern CLI Python le plus courant (code-map lui-même) — invisible aux décorateurs/dispatch."""
+    parser_verb: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value, ast.Call)
+                and isinstance(node.value.func, ast.Attribute)
+                and node.value.func.attr == "add_parser"
+                and node.value.args and isinstance(node.value.args[0], ast.Constant)
+                and isinstance(node.value.args[0].value, str)):
+            parser_verb[node.targets[0].id] = node.value.args[0].value
+
+    out: list[dict] = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "set_defaults"):
+            continue
+        handler = next((kw.value.id for kw in node.keywords
+                        if kw.arg == "func" and isinstance(kw.value, ast.Name)), None)
+        if handler is None:
+            continue
+        recv = node.func.value
+        verb: str | None = None
+        if isinstance(recv, ast.Name):                          # v.set_defaults(...) (liaison locale)
+            verb = parser_verb.get(recv.id)
+        elif (isinstance(recv, ast.Call) and isinstance(recv.func, ast.Attribute)  # forme chaînée
+              and recv.func.attr == "add_parser" and recv.args
+              and isinstance(recv.args[0], ast.Constant) and isinstance(recv.args[0].value, str)):
+            verb = recv.args[0].value
+        out.append({"operation": f"cli:{verb or handler}",
+                    "entry": f"{rel}::{handler}", "kind": "cli"})
+    return out
+
+
+def _functional_routes(tree: ast.Module, rel: str) -> list[dict]:
+    """Routes enregistrées par APPEL (non-décorateur) : `app.add_url_rule(path, view_func=fn)` /
+    `router.add_api_route(path, fn)` → une opération `ROUTE <path>` de racine `fn`."""
+    out: list[dict] = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr in _ROUTE_REGISTER):
+            continue
+        path = (node.args[0].value if node.args and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str) else "")
+        handler = next((a.id for a in node.args[1:] if isinstance(a, ast.Name)), None)
+        if handler is None:
+            handler = next((kw.value.id for kw in node.keywords
+                            if kw.arg in ("view_func", "endpoint", "handler")
+                            and isinstance(kw.value, ast.Name)), None)
+        if handler is None:
+            continue
+        out.append({"operation": f"ROUTE {path}" if path else f"ROUTE {handler}",
+                    "entry": f"{rel}::{handler}", "kind": "route"})
+    return out
+
+
+def _main_entry(tree: ast.Module, rel: str) -> list[dict]:
+    """`if __name__ == "__main__":` appelant une fonction du module → cette fonction est une racine de flot.
+    Capture le 1ᵉʳ appel à un `Name` sous le bloc main (ex. `main()`, `sys.exit(main())`)."""
+    module_fns = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    for node in tree.body:
+        if not (isinstance(node, ast.If) and _is_main_guard(node.test)):
+            continue
+        for call in ast.walk(node):
+            if isinstance(call, ast.Call):
+                fn = (call.func.id if isinstance(call.func, ast.Name) else None)
+                if fn and fn in module_fns:
+                    return [{"operation": f"cli:{fn}", "entry": f"{rel}::{fn}", "kind": "cli"}]
+    return []
+
+
+def _is_main_guard(test: ast.expr) -> bool:
+    """True si `test` est `__name__ == "__main__"`."""
+    return (isinstance(test, ast.Compare) and isinstance(test.left, ast.Name)
+            and test.left.id == "__name__" and len(test.comparators) == 1
+            and isinstance(test.comparators[0], ast.Constant)
+            and test.comparators[0].value == "__main__")
+
+
 def find_entrypoints(root: Path, config: Config) -> list[dict]:
     """Opérations = racines de flot, auto-découvertes (le lecteur ne devine pas où commence un flot) :
-    - **route** : fonction décorée `@router.get/post/websocket(...)` → une entrée HTTP ;
-    - **cli** : valeur d'une **table de dispatch** module-scope (`_HANDLERS = {"gate": _h_gate}`) → un verbe.
-    Déterministe, générique (aucun nom en dur). Trié pour un ordre stable."""
+    - **route** : décorateur `@router.get/post/websocket(...)` OU enregistrement fonctionnel
+      (`add_api_route`/`add_url_rule`) → une entrée HTTP ;
+    - **cli** : table de dispatch module-scope (`{"gate": _h_gate}`), **argparse** (`add_parser`↔
+      `set_defaults(func=)`), **click/typer** (`@app.command()`), ou bloc `__main__` → un verbe.
+    Déterministe, générique (aucun nom en dur). Dédupliqué + trié (ordre stable)."""
     root = Path(root)
     eps: list[dict] = []
     for p, rel in _py_pairs(root, config):
@@ -323,14 +425,30 @@ def find_entrypoints(root: Path, config: Config) -> list[dict]:
                     op = f"{method.upper()} {path}" if path else f"{method.upper()} {qualname}"
                     eps.append({"operation": op, "entry": f"{rel}::{qualname}", "kind": "route"})
                     break
+                verb = _command_of(dec, qualname.split(".")[-1])
+                if verb is not None:
+                    eps.append({"operation": f"cli:{verb}",
+                                "entry": f"{rel}::{qualname}", "kind": "cli"})
+                    break
         for node in tree.body:  # tables de dispatch module-scope : {str: Name}
             if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
                 for k, v in zip(node.value.keys, node.value.values, strict=False):
                     if isinstance(k, ast.Constant) and isinstance(k.value, str) and isinstance(v, ast.Name):
                         eps.append({"operation": f"cli:{k.value}",
                                     "entry": f"{rel}::{v.id}", "kind": "cli"})
-    eps.sort(key=lambda e: (e["kind"], e["operation"], e["entry"]))
-    return eps
+        eps += _argparse_verbs(tree, rel)
+        eps += _functional_routes(tree, rel)
+        eps += _main_entry(tree, rel)
+    # dédup (une même opération peut être vue par 2 patterns) puis tri stable
+    seen: set[tuple[str, str, str]] = set()
+    uniq: list[dict] = []
+    for e in eps:
+        key = (e["kind"], e["operation"], e["entry"])
+        if key not in seen:
+            seen.add(key)
+            uniq.append(e)
+    uniq.sort(key=lambda e: (e["kind"], e["operation"], e["entry"]))
+    return uniq
 
 
 # ---------- build / generate ----------

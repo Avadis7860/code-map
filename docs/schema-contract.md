@@ -117,8 +117,11 @@ Accompagné de `calls.manifest.json` : `{engine, sources: {rel: sha}, edges_reso
 indirect_ratio, caller_count, entrypoints}` → fraîcheur par hash (comme `scripts.manifest.json`) ;
 `indirect_ratio` élevé sur une opération signale au lecteur un flot **partiel *by design***.
 `entrypoints` = les **racines de flot** auto-découvertes (`[{operation, entry: "file::qualname", kind}]`,
-`kind ∈ route|cli`) : fonctions décorées `@router.get/post/websocket(...)` (handlers, imbriqués inclus) et
-valeurs des tables de dispatch module-scope (`_HANDLERS = {"gate": _h_gate}`). Le verbe `codemap flow
+`kind ∈ route|cli`), dédupliquées + triées. Patterns reconnus (schema 1.1, P2) : décorateurs de route
+`@router.get/post/websocket(...)` **et** enregistrement fonctionnel (`add_api_route`/`add_url_rule`) →
+`route` ; tables de dispatch module-scope (`{"gate": _h_gate}`), **argparse** (`add_parser("verb")`↔
+`set_defaults(func=…)`, liaison locale ou chaînée), **click/typer** (`@app.command()`), et bloc
+`if __name__ == "__main__"` → `cli`. Le verbe `codemap flow
 <opération>` fait un **BFS borné** depuis un entry point → un sous-graphe d'exécution `{operation, entry,
 nodes, edges, stats}` (les arêtes `indirect` y figurent comme feuilles signalées, non traversées) ;
 `--format mermaid` le sérialise en `flowchart TD` collable (arêtes résolues pleines, `indirect` en pointillé

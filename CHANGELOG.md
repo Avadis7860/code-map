@@ -4,6 +4,13 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Ajouté (durcissement P2 — découverte d'entry points élargie)
+- **`find_entrypoints`** (`graph/calls.py`) reconnaît désormais, au-delà des décorateurs de route et des
+  tables de dispatch : **argparse** (`add_parser("verb")`↔`set_defaults(func=…)`, liaison locale ou
+  chaînée — code-map découvre enfin SES propres verbes), **click/typer** (`@app.command()`),
+  **enregistrement fonctionnel de route** (`add_api_route`/`add_url_rule`), et le bloc `__main__`. Résultat
+  dédupliqué + trié. Un CLI argparse (le cas Python le plus courant) expose enfin ses flots.
+
 ### Ajouté (durcissement P1 — extraction récursive & parse-once)
 - **Extraction Python récursive** (`engines/python_ast.py`, schema **1.1.0**) : descente dans toutes les
   portées → fonctions/classes **imbriquées** (closures, `scope` = qualname pointé), **champs de classe**
