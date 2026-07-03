@@ -4,6 +4,13 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Corrigé
+- **Dégradation gracieuse sur index absent** : un verbe de lecture (`where`/`callers`/`imports`/
+  `subsystems`/`subsystem`) lancé sans `.codemap/` bâti rend désormais un message actionnable
+  (`{"ok": false, "reason": "index absent — lance \`codemap build\`"}`, exit 0) au lieu d'un traceback
+  (`where`) ou d'une réponse faussement vide (`subsystems`/`callers`/`imports`). Parité avec docs-map/
+  front-map. Garde `needs_index` déclarée sur les sous-parsers de lecture, appliquée dans `cli.main()`.
+
 ### Ajouté
 - Squelette de repo autonome (package `src/codemap/`, `pyproject.toml`, CLI unifié `codemap`).
 - Documentation d'architecture : couches moteur → graphe → rollup → requête (`docs/architecture.md`).

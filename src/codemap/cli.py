@@ -113,27 +113,29 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--max-per-file", type=int, default=14)
     m.set_defaults(func=_cmd_map)
 
+    # `needs_index=True` marque les verbes de LECTURE : ils requièrent un index déjà bâti. `main()` les
+    # garde (message actionnable si l'index manque) — vs `build`/`map` qui bâtissent ou dégradent seuls.
     w = sub.add_parser("where", parents=[common], help="localise un symbole par intention")
     w.add_argument("intent")
     w.add_argument("--kind")
     w.add_argument("--top-k", type=int, default=5)
-    w.set_defaults(func=_cmd_where)
+    w.set_defaults(func=_cmd_where, needs_index=True)
 
     c = sub.add_parser("callers", parents=[common], help="qui appelle / importe une cible")
     c.add_argument("target")
-    c.set_defaults(func=_cmd_callers)
+    c.set_defaults(func=_cmd_callers, needs_index=True)
 
     i = sub.add_parser("imports", parents=[common], help="ce qu'une cible importe")
     i.add_argument("target")
-    i.set_defaults(func=_cmd_imports)
+    i.set_defaults(func=_cmd_imports, needs_index=True)
 
     ss = sub.add_parser("subsystems", parents=[common], help="vue d'altitude des sous-systèmes")
-    ss.set_defaults(func=_cmd_subsystems)
+    ss.set_defaults(func=_cmd_subsystems, needs_index=True)
 
     s = sub.add_parser("subsystem", parents=[common], help="détail d'un sous-système")
     s.add_argument("name")
     s.add_argument("--symbols", action="store_true")
-    s.set_defaults(func=_cmd_subsystem)
+    s.set_defaults(func=_cmd_subsystem, needs_index=True)
 
     return ap
 
@@ -141,6 +143,16 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     ap = build_parser()
     a = ap.parse_args(argv)
+    # Garde index-absent pour les verbes de lecture : sans elle, `where` planterait (traceback
+    # `load_symbols`) et `subsystems`/`callers`/`imports` renverraient un vide TROMPEUR (read_jsonl
+    # rend `[]` sur fichier absent). On dégrade proprement, comme docs-map/front-map : message
+    # actionnable, exit 0. `symbols.jsonl` = marqueur « build a tourné » (tout `build` l'écrit).
+    if getattr(a, "needs_index", False):
+        _, index_dir, _ = _resolve(a.root)
+        if not (index_dir / "symbols.jsonl").is_file():
+            from codemap.rollup import ENGINE
+            return _emit({"ok": False, "reason": "index absent — lance `codemap build`",
+                          "engine": ENGINE})
     return a.func(a)
 
 
