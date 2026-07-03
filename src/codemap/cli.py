@@ -40,13 +40,18 @@ def _emit(data: dict) -> int:
 def _cmd_build(a: argparse.Namespace) -> int:
     from codemap import rollup, symbols
     from codemap.graph import build as graph_build
+    from codemap.graph import calls as graph_calls
 
     root, index_dir, cfg = _resolve(a.root)
     include = a.include or cfg.include
     symbols.build(root, index_dir, engines=[cfg.engines], include=include)
     graph_build.generate(root, index_dir, cfg)
+    # calls.jsonl (graphe d'exécution ordonné) : APRÈS symbols (résolution des callees) + graph (périmètre),
+    # AVANT rollup. Reconstruction complète (résolution cross-fichier).
+    calls_res = graph_calls.generate(root, index_dir, cfg)
     res = rollup.generate(root, index_dir, cfg, force=a.force)
-    return _emit({"built": True, "root": str(root), "index": str(index_dir), "rollup": res})
+    return _emit({"built": True, "root": str(root), "index": str(index_dir),
+                  "calls": calls_res, "rollup": res})
 
 
 def _cmd_map(a: argparse.Namespace) -> int:

@@ -15,13 +15,16 @@ venv/
 
 # ============================================================
 # Index code-map (sous <repo>/.codemap/) — cf. docs/schema-contract.md
-#   symbols.jsonl = cache local reconstructible → JAMAIS versionné
+#   symbols.jsonl + calls.jsonl = cache local reconstructible → JAMAIS versionné
 #   code-map.jsonl = livrable reproductible → VERSIONNÉ (donc pas ignoré)
 # ============================================================
 .codemap/symbols.jsonl
 .codemap/symbols.manifest.json
+.codemap/calls.jsonl
+.codemap/calls.manifest.json
 .codemap-cache/
 *.symbols.jsonl
+*.calls.jsonl
 
 # ============================================================
 # Index docs-map (sous <repo>/.docsmap/) — carte de doc dérivée, bâtie au setup.

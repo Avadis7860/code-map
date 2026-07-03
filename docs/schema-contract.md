@@ -58,6 +58,58 @@ Accompagné de `scripts.manifest.json` : `{engines, ts_available, sources: {rel:
 (pas de faux-rouge mtime après checkout/merge) ; `engines`+`ts_available` font partie de la signature (un
 `.ts` graphé sans arêtes faute de tree-sitter est re-généré après installation de `[ts]`).
 
+## `calls.jsonl` — 1 ligne par SITE D'APPEL (graphe d'exécution ordonné, cache local)
+
+Là où `scripts.jsonl` répond « quel fichier importe quel fichier » (ensemble **non ordonné**),
+`calls.jsonl` répond « **comment se déroule** l'opération » : quelle fonction appelle quelle fonction,
+**dans l'ordre source**, **sous quelle branche**, et **avec quelle confiance de résolution**. C'est le
+niveau qui alimente la requête `codemap flow <opération>` (BFS borné depuis un point d'entrée) et le rendu
+visuel du cockpit. Une ligne = un `ast.Call` d'un corps de fonction du périmètre.
+
+```json
+{
+  "caller": "src/codemap/cli.py::_cmd_build",   // "file::qualname" (qualname = "func" | "Classe.méthode")
+  "callee": "src/codemap/symbols.py::build",    // cible résolue "file::qualname", ou null si non résolu
+  "callee_name": "build",      // nom appelé BRUT (toujours présent, même pour les arêtes indirectes)
+  "line": 46,
+  "order": 2,                  // index séquentiel de l'appel DANS le corps de caller (ordre source)
+  "branch": ["If:body"],       // pile des gardes englobantes ("If:orelse", "For:body", "Try:handlers"…) ; [] = corps direct
+  "resolution": "import",      // direct | import | self | heuristic | indirect
+  "confidence": "high",        // high | low
+  "kind": "call",              // call | ctor | indirect
+  "via": null,                 // arête indirecte : "<mécanisme>:<suspect>" (dispatch-table:_HANDLERS…) ; sinon null
+  "candidates": [],            // collision non tranchée : ["fileA::name", "fileB::name"] ; sinon []
+  "lang": "python"
+}
+```
+
+**Taxonomie de résolution** (du certain au signalé — jamais d'arête inventée) :
+- **`direct`** — `foo()` résolu vers un symbole module-scope du **même fichier**. `confidence:"high"`.
+- **`import`** — `mod.baz()` où `mod` est un module importé **du périmètre** → lié à son fichier via le
+  graphe d'imports, `baz` cherché module-scope là. **C'est ce qui tranche les collisions de noms**
+  (ex. plusieurs fichiers définissent `build`/`generate` : `mod.` désambiguïse). `confidence:"high"`.
+- **`self`** — `self.bar()`/`cls.bar()` résolu vers une méthode de la **classe englobante**. `high`.
+- **`heuristic`** — nom nu résolu vers un unique symbole module-scope **ailleurs** dans le projet
+  (ré-export/wildcard) : arête proposée en `confidence:"low"`.
+- **`indirect`** — non résolvable statiquement : `callee:null`, `via` renseigne le mécanisme et pointe le
+  suspect. Motifs détectés : `dispatch-table:<table>` (`d[k]()`), `registry:<reg>` (`.get()` sur un
+  `*_registry()`), `dynamic-call`/`getattr` (`getattr(x,n)()`, `f()()`), `instance-method:<attr>` (appel
+  de méthode sur variable non typée dont le nom matche une méthode projet), `self-method-unresolved:<attr>`
+  (héritée/externe), `ambiguous:<name>`/`ambiguous-module-attr` (plusieurs candidats → `candidates` listés).
+
+**Règle d'honnêteté (hérité du canal `signals` de front-map, pas réinventé).** Un appel vers stdlib/tiers
+(hors périmètre, builtin, méthode d'objet externe) est **omis** (pas une arête). Un appel intra-projet
+**non résolvable** est émis comme arête **`indirect`** (un trou signalé) plutôt qu'omis en silence : le
+saut d'indirection *est* l'information (les coutures d'entrée du framework — dispatch CLI, registres — sont
+délibérément indirectes). **Jamais** de choix arbitraire sur collision : scope lexical gagne, sinon import
+explicite gagne, sinon `heuristic`/`candidates` ou `indirect`.
+
+Accompagné de `calls.manifest.json` : `{engine, sources: {rel: sha}, edges_resolved, edges_indirect,
+indirect_ratio, caller_count}` → fraîcheur par hash (comme `scripts.manifest.json`) ; `indirect_ratio`
+élevé sur une opération signale au lecteur un flot **partiel *by design***. Moteur : `calls-py-v1`
+(extraction AST Python ; un pendant `calls-ts-v1` par tree-sitter est prévu, même schéma). **Cache local**
+(non versionné, reconstructible par `codemap build`), comme `symbols.jsonl`.
+
 ## `code-map.jsonl` — 1 ligne par sous-système (rollup, versionné)
 
 ```json

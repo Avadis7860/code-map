@@ -12,6 +12,18 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
   front-map. Garde `needs_index` déclarée sur les sous-parsers de lecture, appliquée dans `cli.main()`.
 
 ### Ajouté
+- **Graphe d'appels ordonné `calls.jsonl`** (`graph/calls.py`, moteur `calls-py-v1`) — nouveau niveau de
+  cascade branché dans `codemap build` (après symboles, avant rollup). Là où `scripts.jsonl` donne les
+  imports (non ordonnés), `calls.jsonl` donne le **flot d'exécution** : 1 ligne par site d'appel, dans
+  l'**ordre source**, avec la **pile de branches** englobantes (`If:body`, `For:body`, `Try:handlers`…).
+  Résolveur 3-tiers backé par le graphe d'imports + `symbols.jsonl` : `direct` (même fichier), `import`
+  (`mod.attr`, **tranche les collisions de noms** — ex. 8 fichiers définissant `cli_dispatch`), `self`
+  (méthode de la classe englobante), `heuristic` (nom nu ou méthode d'instance à propriétaire unique,
+  confiance basse). **Canal d'honnêteté** (hérité de `signals` de front-map) : appels stdlib/tiers **omis** ;
+  appels intra-projet non résolvables émis comme arêtes **`indirect`** signalées (`via` pointe le suspect :
+  `dispatch-table:<table>` — y compris en deux temps `h = T[k]; h()` —, `instance-method:<m>` avec candidats,
+  `getattr`, `registry`) ; **jamais d'arête inventée sur collision**. `calls.manifest.json` porte
+  `indirect_ratio` (fraction partielle *by design*). Contrat figé : `docs/schema-contract.md`.
 - Squelette de repo autonome (package `src/codemap/`, `pyproject.toml`, CLI unifié `codemap`).
 - Documentation d'architecture : couches moteur → graphe → rollup → requête (`docs/architecture.md`).
 - Contrat de schéma figé inter-repos (`docs/schema-contract.md`).
