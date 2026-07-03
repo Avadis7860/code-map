@@ -4,11 +4,12 @@ import json
 from pkg import models, util
 from pkg import other as other_mod
 
-HANDLERS = {"a": util.helper}
-
 
 def local_fn():
     return 0
+
+
+HANDLERS = {"a": local_fn}  # table de dispatch : valeur = nom nu (pattern cockpit `{"gate": _h_gate}`)
 
 
 def other():

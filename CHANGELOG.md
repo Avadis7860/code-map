@@ -24,6 +24,14 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
   `dispatch-table:<table>` — y compris en deux temps `h = T[k]; h()` —, `instance-method:<m>` avec candidats,
   `getattr`, `registry`) ; **jamais d'arête inventée sur collision**. `calls.manifest.json` porte
   `indirect_ratio` (fraction partielle *by design*). Contrat figé : `docs/schema-contract.md`.
+- **Verbe `codemap flow <opération>`** (`flow.py`) — flot d'exécution d'une opération : BFS **borné**
+  (`--depth`) depuis un entry point sur `calls.jsonl` → sous-graphe `{operation, entry, nodes, edges,
+  stats}`. **Entry points auto-découverts** (`calls.manifest.json` → `entrypoints`) : routes API
+  (`@router.get/post/websocket`, handlers **imbriqués** en factory `make_router()` inclus) + verbes CLI
+  (tables de dispatch `{"gate": _h_gate}`). `codemap flow --list` énumère les opérations ; `--format
+  mermaid` sérialise un `flowchart TD` collable (résolues pleines, `indirect` en pointillé + `via`). Les
+  arêtes indirectes figurent comme **feuilles signalées** (jamais masquées). Prouvé cockpit : 46 opérations
+  (31 routes + 15 verbes), `GET /api/onboarding` → flot lisible (indirect_ratio 0.27).
 - Squelette de repo autonome (package `src/codemap/`, `pyproject.toml`, CLI unifié `codemap`).
 - Documentation d'architecture : couches moteur → graphe → rollup → requête (`docs/architecture.md`).
 - Contrat de schéma figé inter-repos (`docs/schema-contract.md`).

@@ -105,8 +105,16 @@ délibérément indirectes). **Jamais** de choix arbitraire sur collision : scop
 explicite gagne, sinon `heuristic`/`candidates` ou `indirect`.
 
 Accompagné de `calls.manifest.json` : `{engine, sources: {rel: sha}, edges_resolved, edges_indirect,
-indirect_ratio, caller_count}` → fraîcheur par hash (comme `scripts.manifest.json`) ; `indirect_ratio`
-élevé sur une opération signale au lecteur un flot **partiel *by design***. Moteur : `calls-py-v1`
+indirect_ratio, caller_count, entrypoints}` → fraîcheur par hash (comme `scripts.manifest.json`) ;
+`indirect_ratio` élevé sur une opération signale au lecteur un flot **partiel *by design***.
+`entrypoints` = les **racines de flot** auto-découvertes (`[{operation, entry: "file::qualname", kind}]`,
+`kind ∈ route|cli`) : fonctions décorées `@router.get/post/websocket(...)` (handlers, imbriqués inclus) et
+valeurs des tables de dispatch module-scope (`_HANDLERS = {"gate": _h_gate}`). Le verbe `codemap flow
+<opération>` fait un **BFS borné** depuis un entry point → un sous-graphe d'exécution `{operation, entry,
+nodes, edges, stats}` (les arêtes `indirect` y figurent comme feuilles signalées, non traversées) ;
+`--format mermaid` le sérialise en `flowchart TD` collable (arêtes résolues pleines, `indirect` en pointillé
+étiquetées par `via`). Les callers **imbriqués** portent un qualname pointé (`make_router.handler`) et ne
+sont que des callers (jamais des cibles résolues). Moteur : `calls-py-v1`
 (extraction AST Python ; un pendant `calls-ts-v1` par tree-sitter est prévu, même schéma). **Cache local**
 (non versionné, reconstructible par `codemap build`), comme `symbols.jsonl`.
 

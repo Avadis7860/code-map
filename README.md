@@ -20,6 +20,8 @@ interroge la carte du code **réel** avant d'écrire, et la compare à l'`archit
 | `codemap where <intention>` | localiser un symbole par intention (ranking lexical borné) |
 | `codemap callers <cible>` | qui appelle / importe une cible |
 | `codemap imports <cible>` | ce qu'une cible importe |
+| `codemap flow <opération> [--format mermaid] [--depth N]` | **flot d'exécution** d'une opération (BFS borné sur le graphe d'appels) |
+| `codemap flow --list` | opérations (entry points : routes API + verbes CLI) auto-découvertes |
 
 ## Principes
 

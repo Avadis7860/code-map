@@ -86,6 +86,20 @@ def _cmd_imports(a: argparse.Namespace) -> int:
     return _emit(query.imports(index_dir, a.target))
 
 
+def _cmd_flow(a: argparse.Namespace) -> int:
+    from codemap import flow
+    _, index_dir, _ = _resolve(a.root)
+    if a.list:
+        return _emit(flow.list_operations(index_dir))
+    if not a.entry:
+        return _emit({"ok": False, "reason": "précise une opération, ou `--list` pour les découvrir"})
+    res = flow.flow(index_dir, a.entry, max_depth=a.depth)
+    if a.format == "mermaid":
+        print(flow.to_mermaid(res))
+        return 0 if res.get("ok") else 1
+    return _emit(res)
+
+
 def _cmd_subsystems(a: argparse.Namespace) -> int:
     from codemap import query
     _, index_dir, _ = _resolve(a.root)
@@ -133,6 +147,13 @@ def build_parser() -> argparse.ArgumentParser:
     i = sub.add_parser("imports", parents=[common], help="ce qu'une cible importe")
     i.add_argument("target")
     i.set_defaults(func=_cmd_imports, needs_index=True)
+
+    fl = sub.add_parser("flow", parents=[common], help="flot d'exécution d'une opération (BFS borné)")
+    fl.add_argument("entry", nargs="?", help="nom d'opération ou id `file::qualname` (voir --list)")
+    fl.add_argument("--list", action="store_true", help="liste les opérations (entry points) découvertes")
+    fl.add_argument("--depth", type=int, default=6, help="profondeur max du BFS (défaut : 6)")
+    fl.add_argument("--format", choices=["json", "mermaid"], default="json")
+    fl.set_defaults(func=_cmd_flow, needs_index=True)
 
     ss = sub.add_parser("subsystems", parents=[common], help="vue d'altitude des sous-systèmes")
     ss.set_defaults(func=_cmd_subsystems, needs_index=True)

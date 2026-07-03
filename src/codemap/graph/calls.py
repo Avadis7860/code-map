@@ -284,19 +284,91 @@ def _call_via(call: ast.Call, attr: str | None) -> str:
     return "dynamic-call"
 
 
+# ---------- découverte des points d'entrée (racines de flot) ----------
+
+# Méthodes de décorateur de route (FastAPI/Flask/Starlette…) → une fonction décorée = une opération.
+_ROUTE_METHODS = frozenset({"get", "post", "put", "delete", "patch", "head", "options",
+                            "websocket", "route"})
+
+
+def _route_of(dec: ast.expr) -> tuple[str, str] | None:
+    """(méthode, chemin) si `dec` est `@<x>.get("/path")` — sinon None."""
+    if isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute) \
+            and dec.func.attr in _ROUTE_METHODS:
+        path = ""
+        if dec.args and isinstance(dec.args[0], ast.Constant) and isinstance(dec.args[0].value, str):
+            path = dec.args[0].value
+        return dec.func.attr, path
+    return None
+
+
+def find_entrypoints(root: Path, config: Config) -> list[dict]:
+    """Opérations = racines de flot, auto-découvertes (le lecteur ne devine pas où commence un flot) :
+    - **route** : fonction décorée `@router.get/post/websocket(...)` → une entrée HTTP ;
+    - **cli** : valeur d'une **table de dispatch** module-scope (`_HANDLERS = {"gate": _h_gate}`) → un verbe.
+    Déterministe, générique (aucun nom en dur). Trié pour un ordre stable."""
+    root = Path(root)
+    eps: list[dict] = []
+    for p, rel in _py_pairs(root, config):
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        for qualname, _cls, fn in _caller_bodies(tree):
+            for dec in getattr(fn, "decorator_list", []):
+                route = _route_of(dec)
+                if route:
+                    method, path = route
+                    op = f"{method.upper()} {path}" if path else f"{method.upper()} {qualname}"
+                    eps.append({"operation": op, "entry": f"{rel}::{qualname}", "kind": "route"})
+                    break
+        for node in tree.body:  # tables de dispatch module-scope : {str: Name}
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
+                for k, v in zip(node.value.keys, node.value.values, strict=False):
+                    if isinstance(k, ast.Constant) and isinstance(k.value, str) and isinstance(v, ast.Name):
+                        eps.append({"operation": f"cli:{k.value}",
+                                    "entry": f"{rel}::{v.id}", "kind": "cli"})
+    eps.sort(key=lambda e: (e["kind"], e["operation"], e["entry"]))
+    return eps
+
+
 # ---------- build / generate ----------
 
+def _direct_nested_functions(fn: ast.AST) -> list[ast.AST]:
+    """Fonctions imbriquées DIRECTEMENT dans `fn` (à n'importe quelle profondeur de branche, mais pas
+    dans une fonction plus profonde) — ex. les handlers `@router.get` d'une factory `make_router()`."""
+    res: list[ast.AST] = []
+
+    def w(node: ast.AST) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                res.append(child)  # frontière : sa propre imbrication est traitée quand on l'émet
+            elif not isinstance(child, (ast.Lambda, ast.ClassDef)):
+                w(child)
+
+    w(fn)
+    return res
+
+
 def _caller_bodies(tree: ast.Module) -> list[tuple[str, str | None, ast.AST]]:
-    """(qualname, classe|None, nœud-fonction) pour chaque fonction/méthode top-level — alignés sur
-    l'extraction de symboles (`engines/python_ast.py`) pour que les ids `file::qualname` coïncident."""
+    """(qualname, classe|None, nœud-fonction) pour chaque fonction/méthode, **imbriquées incluses** :
+    le corps d'un handler imbriqué EST un flot d'exécution (routes FastAPI en factory). Les top-level et
+    méthodes s'alignent sur les ids de `symbols.jsonl` ; les imbriquées portent un qualname pointé
+    (`make_router.handler`) et ne sont que des *callers* (jamais des cibles résolues)."""
     out: list[tuple[str, str | None, ast.AST]] = []
+
+    def emit(fn: ast.AST, qual: str, cls: str | None) -> None:
+        out.append((qual, cls, fn))
+        for nested in _direct_nested_functions(fn):
+            emit(nested, f"{qual}.{nested.name}", None)  # type: ignore[attr-defined]
+
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            out.append((node.name, None, node))
+            emit(node, node.name, None)
         elif isinstance(node, ast.ClassDef):
             for sub in node.body:
                 if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    out.append((f"{node.name}.{sub.name}", node.name, sub))
+                    emit(sub, f"{node.name}.{sub.name}", node.name)
     return out
 
 
@@ -346,6 +418,7 @@ def generate(root: Path, out_dir: Path, config: Config) -> dict:
     resolved = sum(1 for r in rows if r["resolution"] != "indirect")
     indirect = len(rows) - resolved
     callers = len({r["caller"] for r in rows})
+    entrypoints = find_entrypoints(root, config)
 
     write_jsonl(out_dir / "calls.jsonl", rows)
     manifest = {
@@ -355,8 +428,10 @@ def generate(root: Path, out_dir: Path, config: Config) -> dict:
         "edges_indirect": indirect,
         "indirect_ratio": round(indirect / len(rows), 3) if rows else 0.0,
         "caller_count": callers,
+        "entrypoints": entrypoints,
     }
     (out_dir / "calls.manifest.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False, sort_keys=True), encoding="utf-8")
     return {"edges": len(rows), "edges_resolved": resolved, "edges_indirect": indirect,
-            "indirect_ratio": manifest["indirect_ratio"], "caller_count": callers}
+            "indirect_ratio": manifest["indirect_ratio"], "caller_count": callers,
+            "entrypoint_count": len(entrypoints)}
