@@ -30,7 +30,5 @@ split = []          # ex. ["services", "packages"]
 # Chaque source = un glob de fichiers texte scannés pour des littéraux de basename.
 sources = []        # ex. ["*.json", "config/**/*.yaml"]
 
-[git]
-# Enrichir chaque fichier de son dernier commit (nécessite le binaire git). Optionnel : off par
-# défaut pour rester utilisable hors dépôt git et sans shell-out (garantie multi-OS).
-last_commit = false
+# Note : code-map n'appelle jamais git (fraîcheur par hash de contenu). Il n'y a donc AUCUNE section
+# [git] — l'ancien `[git] last_commit`, jamais implémenté, a été retiré en P5.

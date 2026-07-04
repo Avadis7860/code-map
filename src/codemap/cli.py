@@ -26,10 +26,16 @@ from codemap.core import roots
 INDEX_DIRNAME = ".codemap"  # emplacement des index sous la racine du repo (correctif #7)
 
 
-def _resolve(root_opt: str | None) -> tuple[Path, Path, Config]:
-    """Résout (racine, dossier d'index, config) pour toute sous-commande."""
+def _resolve(root_opt: str | None, out_opt: str | None = None) -> tuple[Path, Path, Config]:
+    """Résout (racine, dossier d'index, config) pour toute sous-commande.
+
+    `out_opt` (`--out`, P5) surcharge l'emplacement de l'index (défaut `<root>/.codemap`) — pour bâtir OU
+    lire un index hors du repo (source read-only, cache dédié). Partagé par TOUTES les sous-commandes :
+    `build --out X` écrit dans X, et `where/flow/... --out X` y lisent (sinon les lectures pointeraient le
+    défaut et ne verraient pas l'index déporté)."""
     root = roots.project_root(root_opt)
-    return root, root / INDEX_DIRNAME, Config.load(root)
+    index_dir = Path(out_opt) if out_opt else root / INDEX_DIRNAME
+    return root, index_dir, Config.load(root)
 
 
 def _emit(data: dict) -> int:
@@ -43,10 +49,10 @@ def _cmd_build(a: argparse.Namespace) -> int:
     from codemap.graph import build as graph_build
     from codemap.graph import calls as graph_calls
 
-    root, index_dir, cfg = _resolve(a.root)
+    root, index_dir, cfg = _resolve(a.root, a.out)
     include = a.include or cfg.include
     clear_cache()  # borne la mémoire du cache d'AST à un build (le parse-once vit le temps du build)
-    symbols.build(root, index_dir, engines=[cfg.engines], include=include)
+    symbols.build(root, index_dir, engines=[cfg.engines], include=include, exclude=cfg.exclude)
     graph_build.generate(root, index_dir, cfg)
     # calls.jsonl (graphe d'exécution ordonné) : APRÈS symbols (résolution des callees) + graph (périmètre),
     # AVANT rollup. Reconstruction complète (résolution cross-fichier).
@@ -59,7 +65,7 @@ def _cmd_build(a: argparse.Namespace) -> int:
 def _cmd_map(a: argparse.Namespace) -> int:
     from codemap import render
 
-    root, index_dir, cfg = _resolve(a.root)
+    root, index_dir, cfg = _resolve(a.root, a.out)
     res = render.build_repo_map(root, index_dir=index_dir, engine=cfg.engines,
                                 include=a.include or cfg.include,
                                 max_files=a.max_files, max_per_file=a.max_per_file)
@@ -72,25 +78,25 @@ def _cmd_map(a: argparse.Namespace) -> int:
 
 def _cmd_where(a: argparse.Namespace) -> int:
     from codemap import query
-    _, index_dir, _ = _resolve(a.root)
+    _, index_dir, _ = _resolve(a.root, a.out)
     return _emit(query.where(index_dir, a.intent, kind=a.kind, top_k=a.top_k))
 
 
 def _cmd_callers(a: argparse.Namespace) -> int:
     from codemap import query
-    _, index_dir, _ = _resolve(a.root)
+    _, index_dir, _ = _resolve(a.root, a.out)
     return _emit(query.callers(index_dir, a.target))
 
 
 def _cmd_imports(a: argparse.Namespace) -> int:
     from codemap import query
-    _, index_dir, _ = _resolve(a.root)
+    _, index_dir, _ = _resolve(a.root, a.out)
     return _emit(query.imports(index_dir, a.target))
 
 
 def _cmd_flow(a: argparse.Namespace) -> int:
     from codemap import flow
-    _, index_dir, _ = _resolve(a.root)
+    _, index_dir, _ = _resolve(a.root, a.out)
     if a.list:
         return _emit(flow.list_operations(index_dir))
     if not a.entry:
@@ -104,13 +110,13 @@ def _cmd_flow(a: argparse.Namespace) -> int:
 
 def _cmd_subsystems(a: argparse.Namespace) -> int:
     from codemap import query
-    _, index_dir, _ = _resolve(a.root)
+    _, index_dir, _ = _resolve(a.root, a.out)
     return _emit(query.subsystems(index_dir))
 
 
 def _cmd_subsystem(a: argparse.Namespace) -> int:
     from codemap import query
-    _, index_dir, _ = _resolve(a.root)
+    _, index_dir, _ = _resolve(a.root, a.out)
     return _emit(query.subsystem(index_dir, a.name, with_symbols=a.symbols))
 
 
@@ -121,6 +127,8 @@ def build_parser() -> argparse.ArgumentParser:
     # (forme naturelle), pas seulement `codemap --root . build`.
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--root", help="racine du repo (défaut : repère .codemap.toml/.git depuis le cwd)")
+    common.add_argument("--out", help="dossier d'index (défaut : <root>/.codemap) — build y écrit, "
+                                      "les lectures y lisent")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     b = sub.add_parser("build", parents=[common], help="(re)construit les index")
@@ -176,7 +184,7 @@ def main(argv=None) -> int:
     # rend `[]` sur fichier absent). On dégrade proprement, comme docs-map/front-map : message
     # actionnable, exit 0. `symbols.jsonl` = marqueur « build a tourné » (tout `build` l'écrit).
     if getattr(a, "needs_index", False):
-        _, index_dir, _ = _resolve(a.root)
+        _, index_dir, _ = _resolve(a.root, a.out)
         if not (index_dir / "symbols.jsonl").is_file():
             from codemap.rollup import ENGINE
             return _emit({"ok": False, "reason": "index absent — lance `codemap build`",

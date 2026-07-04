@@ -62,6 +62,14 @@ l'incrémental **par fichier** de `scripts.jsonl`/`calls.jsonl` est écarté —
 **correction**, pas d'optim ; parallélisme écarté (coût dominant = énumération, pas parsing — déjà parse-once
 P1 ; builds sub-seconde). Verrou : `tests/test_walk.py`.
 
-**Restant (P5→P7)** : hygiène config (`--out`, `config.exclude` sur symboles, `.gitignore`) · DX-requête
-(callers transitifs, `where` enrichi, `schema_version` négocié côté cockpit) · parité TypeScript
-(`calls-ts-v1`, barrels).
+**P5 livré** : hygiène config & correctness. (1) **`config.exclude` sur `symbols.build`** — corrige une
+désync réelle : le graphe excluait un dossier que les symboles gardaient → `symbols.jsonl` et `scripts.jsonl`
+désynchronisés, rollup faussé (symboles orphelins d'un fichier hors-graphe). (2) **`--out DIR`** implémenté
+(build écrit / lectures lisent un index déporté) — honore la promesse `.codemap.toml`/#7. (3) **`[git]
+last_commit` retiré** — promesse morte (documentée, jamais implémentée, aucun consommateur → l'activer ne
+faisait rien) ; code-map n'appelle jamais git. (4) **`.gitignore` écarté sur la mesure** : 0 fichier source
+ignoré indexé à tort sur les 3 corpus (les skip-dirs par défaut suffisent) → pas de parseur spéculatif.
+Verrous : `test_config_hygiene.py`.
+
+**Restant (P6→P7)** : DX-requête (callers transitifs, `where` enrichi, `schema_version` négocié côté
+cockpit) · parité TypeScript (`calls-ts-v1`, barrels).

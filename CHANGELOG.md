@@ -4,6 +4,31 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Corrigé (durcissement P5 — hygiène config & correctness)
+- **`config.exclude` désormais appliqué à `symbols.build`** (`symbols.py`). Avant : le graphe d'imports
+  (`graph/build`) excluait un dossier via `config.exclude`, mais `symbols.build` l'**ignorait** → les
+  symboles du dossier exclu restaient dans `symbols.jsonl` alors que leur fichier était absent de
+  `scripts.jsonl` → **périmètres désynchronisés** et **rollup faussé** (symboles orphelins d'un fichier
+  hors-graphe). `symbols.build` prend un paramètre `exclude` (câblé sur `cfg.exclude` par la CLI) → symétrie
+  fermée. Verrou : `test_symbols_scripts_perimeter_symmetry` (mêmes fichiers des deux côtés).
+
+### Ajouté (durcissement P5)
+- **Flag `--out DIR`** (partagé par toutes les sous-commandes) : redirige l'emplacement de l'index (défaut
+  `<root>/.codemap`). `build --out X` écrit dans X ; `where/flow/... --out X` y lisent. Honore une promesse
+  documentée (`.codemap.toml`, `weak-points #7`) jusqu'ici absente de `cli.py`. Cas d'usage : indexer une
+  source read-only, un cache d'index dédié hors du repo. Verrou : `test_out_flag_redirects_index`.
+
+### Retiré (durcissement P5 — promesse morte)
+- **Champ de config `[git] last_commit` / `Config.git_last_commit`** supprimé (`config.py`, `.codemap.toml`,
+  `architecture.md`, `multi-os.md`). C'était une **promesse non tenue** : documenté comme enrichissement
+  git opt-in, mais **jamais implémenté** (aucun lecteur, aucun consommateur) → l'activer (`= true`) ne
+  faisait **rien**, silencieusement. Plutôt qu'un demi-shell-out git pour zéro besoin réel, on retire la
+  promesse : code-map n'appelle **jamais** git (fraîcheur par hash de contenu) — story multi-OS renforcée.
+- **`.gitignore` respecté : écarté sur la mesure.** Comptage sur les 3 corpus réels (code-map/cockpit/
+  front-map) : **0** fichier source git-ignoré actuellement indexé à tort (les répertoires par défaut —
+  `node_modules`/`dist`/`build`/caches — couvrent déjà les coupables). Pas de bug, pas de douleur
+  consommateur → pas de parseur `.gitignore` spéculatif (reste un item futur si un corpus le justifie).
+
 ### Performance (durcissement P4 — élagage de la descente)
 - **`core/walk.py` coupe la descente au lieu de matérialiser tout l'arbre.** Avant : `sorted(root.rglob("*"))`
   énumérait (et `stat`ait) **tous** les chemins du dépôt avant de filtrer — sur le cockpit, ~19 k chemins

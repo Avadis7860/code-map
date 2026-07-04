@@ -76,10 +76,18 @@ def _resolve_keys(root: Path, engines: list[str]) -> list[str]:
     return keys
 
 
-def build(root: Path, out_dir: Path, *, engines: list[str], include: list[str] | None = None) -> dict:
-    """Construit `symbols.jsonl` via le(s) moteur(s), incrémental par hash. Renvoie le manifest."""
+def build(root: Path, out_dir: Path, *, engines: list[str], include: list[str] | None = None,
+          exclude: list[str] | None = None) -> dict:
+    """Construit `symbols.jsonl` via le(s) moteur(s), incrémental par hash. Renvoie le manifest.
+
+    `exclude` : segments de répertoire exclus EN PLUS des défauts (P5). DOIT refléter `config.exclude`,
+    sinon un dossier exclu de `scripts.jsonl` (graphe d'imports) garderait ses symboles dans
+    `symbols.jsonl` → périmètres désynchronisés et rollup (`code-map.jsonl`) faussé (symboles orphelins
+    d'un fichier absent du graphe). Le graphe (`graph/build._py_pairs`) applique déjà `config.exclude` ;
+    ici on ferme la symétrie."""
     root, out_dir = Path(root), Path(out_dir)
     include = include or []
+    exclude = exclude or []
     reg = registry()
     keys = _resolve_keys(root, engines)
     extractors = {k: reg[k] for k in keys}
@@ -114,7 +122,7 @@ def build(root: Path, out_dir: Path, *, engines: list[str], include: list[str] |
     file_hashes: dict[str, str] = {}
     langs_seen: set[str] = set()
     reused = parsed = 0
-    for p, rel in iter_files(root, suffixes=union, include=include):
+    for p, rel in iter_files(root, suffixes=union, include=include, extra_exclude=set(exclude)):
         ext = suffix_to_ext.get(p.suffix)
         if ext is None or any(rel.endswith(s) for s in ext.skip_suffixes):
             continue

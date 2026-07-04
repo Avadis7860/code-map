@@ -13,7 +13,7 @@ machine qui le construit. C'est une contrainte de *déterminisme*, pas seulement
 | **Fins de ligne** (CRLF vs LF) | Les hash de fraîcheur sont calculés sur du texte lu en **newline-universel** (`read_text()` traduit CRLF→LF). `.gitattributes` force `eol=lf` au checkout. → un fichier donne le **même hash** partout, l'index incrémental ne se recalcule pas juste parce qu'on a changé d'OS. |
 | **Casse du système de fichiers** (macOS insensible) | Les chemins sont conservés tels quels ; pas de normalisation de casse (on n'invente pas de collision). Documenté comme limite connue. |
 | **Encodage** | Lecture `utf-8, errors="replace"` partout → total sur tout contenu, jamais d'exception d'encodage. |
-| **Shell-out git** | L'enrichissement `last_commit` (le seul à appeler `git`) est **opt-in** (`.codemap.toml [git] last_commit = false` par défaut). Sans lui, aucun binaire externe requis → tourne dans un conteneur minimal ou un dossier non-versionné. |
+| **Shell-out git** | **Aucun** : code-map n'appelle jamais `git` (fraîcheur par hash de contenu, pas par métadonnée VCS). Aucun binaire externe requis → tourne dans un conteneur minimal ou un dossier non-versionné. (Un champ `[git] last_commit` jamais implémenté a été retiré en P5.) |
 | **tree-sitter absent** | Dégradation gracieuse : moteur TS indisponible → carte TS vide, **jamais** une erreur qui casse un dispatch. |
 
 ## Matrice de support

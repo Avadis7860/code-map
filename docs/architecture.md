@@ -80,8 +80,10 @@ surface publique. C'est ce que le cockpit injecte dans le prompt d'un worker dev
   package. L'exposition MCP éventuelle vit dans `mcp-catalogs`, pas ici.
 - **Pas de dispatcher.** Le vault couplait ces outils à son `contract`/`vault <name>` dispatcher. Retiré :
   le standalone n'a pas à connaître le cockpit. Le cockpit wrappe `codemap` s'il veut.
-- **Pas de git obligatoire.** L'enrichissement `last_commit` (shell-out git) est opt-in dans
-  `.codemap.toml` ; par défaut off → l'outil tourne sur un dossier non-versionné, sur tout OS.
+- **Pas de git, jamais.** Aucun shell-out git : l'outil tourne sur un dossier non-versionné, dans un
+  conteneur minimal, sur tout OS (fraîcheur par hash de contenu, pas par métadonnée VCS). Un ancien champ
+  de config `[git] last_commit` a été **retiré en P5** (jamais implémenté, aucun consommateur — une
+  promesse morte plutôt qu'une fonctionnalité).
 
 ## CLI unifié (une porte au lieu de trois)
 

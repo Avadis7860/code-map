@@ -23,7 +23,6 @@ class Config:
     subsystem_strategy: str = "top-segment"                # top-segment | depth:N
     subsystem_split: list[str] = field(default_factory=list)   # préfixes éclatés d'un niveau
     wiring_sources: list[str] = field(default_factory=list)    # globs de fichiers scannés (câblage)
-    git_last_commit: bool = False                          # enrichissement git (opt-in, shell-out)
 
     @staticmethod
     def load(root: Path) -> Config:
@@ -36,7 +35,6 @@ class Config:
         eng = data.get("engines", {})
         sub = data.get("subsystem", {})
         wir = data.get("wiring", {})
-        git = data.get("git", {})
         return Config(
             include=list(peri.get("include", [])),
             exclude=list(peri.get("exclude", [])),
@@ -44,5 +42,4 @@ class Config:
             subsystem_strategy=sub.get("strategy", "top-segment"),
             subsystem_split=list(sub.get("split", [])),
             wiring_sources=list(wir.get("sources", [])),
-            git_last_commit=bool(git.get("last_commit", False)),
         )
