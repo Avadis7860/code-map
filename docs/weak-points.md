@@ -103,3 +103,15 @@ aucun `\r` en sortie (verrou #11). (2) **Contrat CLI** : balayage de TOUS les ve
 contrat exact que parse le cockpit. (3) **Non-régression de ranking `where`** : ordre et tie-break (score ↓,
 fichier, ligne) épinglés sur un corpus au score conçu. (4) **Volume** : `node_modules` de 300 fichiers ni
 énuméré ni indexé (l'élagage P4 tient à l'échelle). Verrou unique : `test_transverse_hardening.py` (23 tests).
+
+## Découverte d'entry points scopée au produit (v1.5.0)
+
+Trouvé à la vérif live du cockpit (onglet Flow) : `find_entrypoints` ratissait **tout le repo** →
+remontait comme « opérations » le **tooling** (`.claude/hooks/…::main`, `cli:.json/.py/.toml`) et les
+**fixtures de test** (`tests/fixtures/…` : `cli:a`, `GET /ping`). Conséquence en aval : deux opérations de
+même label (`cli:main`) où le hook, trié en tête, **masquait** le vrai `src/…/cli.py::main` côté consommateur
+(le front adressait par label). Corrigé : `_in_product_scope(rel)` écarte dot-dossiers + scope de test de la
+**découverte seule** — la carte `symbols`/`calls` reste complète (tests & tooling = code réel gardé), seule
+la liste d'opérations se nettoie. Filtre ré-appliqué au jeu fusionné py+ts. `schema_version` bumpé 1.4.0 →
+1.5.0 (invalide le cache cockpit). Dogfood : `code-map flow --list` sur code-map passe de 16 à 10 opérations,
+zéro bruit, zéro collision de label.

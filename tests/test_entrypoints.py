@@ -9,6 +9,7 @@ from codemap.config import Config
 from codemap.graph.calls import (
     _argparse_verbs,
     _functional_routes,
+    _in_product_scope,
     _main_entry,
     find_entrypoints,
 )
@@ -95,6 +96,43 @@ def test_find_entrypoints_dedups_and_sorts(tmp_path: Path):
     runs = [e for e in eps if e["operation"] == "cli:run" and e["entry"] == "app.py::_h_run"]
     assert len(runs) == 1                        # dispatch + argparse pointant la même racine → 1 seule
     assert eps == sorted(eps, key=lambda e: (e["kind"], e["operation"], e["entry"]))
+
+
+# -- scoping produit (v1.5.0) : tooling & tests ne sont PAS des opérations, le produit oui ----------------
+
+def test_in_product_scope_excludes_tooling_and_tests():
+    # dot-dossiers (tooling) et scope de test → hors surface produit
+    assert not _in_product_scope(".claude/hooks/post-edit-check.py")
+    assert not _in_product_scope(".github/scripts/gen.py")
+    assert not _in_product_scope("tests/test_flow.py")
+    assert not _in_product_scope("tests/fixtures/calls_sample/app.py")
+    assert not _in_product_scope("src/pkg/foo_test.py")
+    assert not _in_product_scope("conftest.py")
+    # produit → gardé
+    assert _in_product_scope("src/pkg/cli.py")
+    assert _in_product_scope("app/main.py")
+    assert _in_product_scope("web/tools/build.py")     # ni dotdir ni test : reste (géré côté conso/config)
+
+
+def test_find_entrypoints_scopes_out_tooling_and_tests(tmp_path: Path):
+    """Un hook `.claude/…::main` et un `def main` en `tests/` ne remontent PAS ; le vrai `src/…::main` oui.
+    C'est le trou live : le hook masquait le vrai `cli:main` (même label, tri alpha → hook 1er)."""
+    hook = tmp_path / ".claude" / "hooks"
+    hook.mkdir(parents=True)
+    (hook / "post-edit-check.py").write_text(
+        "def main():\n    return 1\n\nif __name__ == '__main__':\n    main()\n", encoding="utf-8")
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_thing.py").write_text(
+        "def main():\n    return 1\n\nif __name__ == '__main__':\n    main()\n", encoding="utf-8")
+    src = tmp_path / "src" / "pkg"
+    src.mkdir(parents=True)
+    (src / "cli.py").write_text(
+        "def main():\n    return 1\n\nif __name__ == '__main__':\n    main()\n", encoding="utf-8")
+
+    eps = find_entrypoints(tmp_path, Config.load(tmp_path))
+    mains = [e["entry"] for e in eps if e["operation"] == "cli:main"]
+    assert mains == ["src/pkg/cli.py::main"]              # un seul, le produit — plus de collision/masquage
 
 
 # Helper : découverte via un fichier temporaire (pour les décorateurs, qui passent par _caller_bodies).

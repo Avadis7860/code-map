@@ -27,4 +27,10 @@ __version__ = "0.1.0"
 # du manifest peut lister deux moteurs (`calls-py-v1+calls-ts-v1`). Aucun champ retiré. Le bump est VOULU : il
 # invalide le cache cockpit (clé (sha, schema)) → les projets TS déjà indexés se reconstruisent AVEC leurs
 # flots TS (dogfood exact du mécanisme du trou porté #1, P6).
-SCHEMA_VERSION = "1.4.0"
+# 1.5.0 : découverte d'entry points SCOPÉE au produit — le tooling (dot-dossiers : `.claude`, `.github`…) et
+# le scope de test (`tests/`, `fixtures/`, `test_*.py`, `*_test.py`, `conftest.py`) ne remontent plus comme
+# opérations (ils polluaient le sélecteur Flow de chaque projet et créaient de fausses collisions `cli:main`).
+# N'affecte QUE `find_entrypoints`/le manifest d'entrypoints — `symbols.jsonl`/`calls.jsonl` restent
+# INCHANGÉS (la carte reste complète). Aucun champ retiré. Le bump est VOULU : il invalide le cache cockpit
+# (clé (sha, schema)) → les opérations déjà indexées se reconstruisent, nettoyées.
+SCHEMA_VERSION = "1.5.0"

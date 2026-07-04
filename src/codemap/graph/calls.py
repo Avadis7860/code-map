@@ -492,6 +492,21 @@ def _is_main_guard(test: ast.expr) -> bool:
             and test.comparators[0].value == "__main__")
 
 
+def _in_product_scope(rel: str) -> bool:
+    """True si `rel` (chemin POSIX relatif) fait partie de la surface **produit** pour la découverte
+    d'opérations. On écarte le **tooling** (dot-dossiers : `.claude`, `.github`, `.vscode`…) et le **scope de
+    test** (`tests/`, `fixtures/`, `test_*.py`, `*_test.py`, `conftest.py`) : ce sont du code réel (donc gardé
+    dans la carte `symbols`/`calls`), mais PAS des entry points du produit — les y lister polluait le
+    sélecteur Flow de chaque projet et créait de fausses collisions (`.claude/hooks/…::main` masquant le vrai
+    `src/…/cli.py::main`). N'affecte QUE `find_entrypoints`, jamais l'index."""
+    parts = rel.split("/")
+    for seg in parts[:-1]:                                   # dossiers : dot-dossiers + scope de test
+        if seg.startswith(".") or seg in ("tests", "fixtures"):
+            return False
+    name = parts[-1]                                         # fichier : conventions pytest
+    return not (name == "conftest.py" or name.startswith("test_") or name.endswith("_test.py"))
+
+
 def find_entrypoints(root: Path, config: Config) -> list[dict]:
     """Opérations = racines de flot, auto-découvertes (le lecteur ne devine pas où commence un flot) :
     - **route** : décorateur `@router.get/post/websocket(...)` OU enregistrement fonctionnel
@@ -502,6 +517,8 @@ def find_entrypoints(root: Path, config: Config) -> list[dict]:
     root = Path(root)
     eps: list[dict] = []
     for p, rel in _py_pairs(root, config):
+        if not _in_product_scope(rel):        # tooling/tests restent dans la carte, hors des opérations
+            continue
         tree = parse_cached(p.read_text(encoding="utf-8", errors="replace"))  # parse-once
         if tree is None:
             continue
@@ -644,6 +661,9 @@ def generate(root: Path, out_dir: Path, config: Config) -> dict:
             sources[rel] = sha_text(p.read_text(encoding="utf-8", errors="replace"))
         engines.append(typescript_calls.ENGINE)
 
+    # Découverte scopée produit (v1.5.0) : Python est déjà filtré dans find_entrypoints ; on ré-applique au
+    # jeu fusionné pour couvrir AUSSI le TS (test/tooling restent dans la carte, hors des opérations).
+    entrypoints = [e for e in entrypoints if _in_product_scope(e["entry"].split("::", 1)[0])]
     entrypoints.sort(key=lambda e: (e["kind"], e["operation"], e["entry"]))
     resolved = sum(1 for r in rows if r["resolution"] != "indirect")
     indirect = len(rows) - resolved

@@ -4,6 +4,18 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Changé — découverte d'entry points scopée au produit (schema_version **1.4.0 → 1.5.0**)
+- `find_entrypoints` n'inspecte plus que la **surface produit** : le **tooling** (dot-dossiers `.claude`,
+  `.github`, `.vscode`…) et le **scope de test** (`tests/`, `fixtures/`, `test_*.py`, `*_test.py`,
+  `conftest.py`) ne remontent plus comme opérations. Ils polluaient le sélecteur Flow de **chaque** projet
+  (`.claude/hooks/post-edit-check.py::main`, `cli:.json/.py/.toml`, fixtures `cli:a`/`GET /ping`) et créaient
+  de **fausses collisions** `cli:main` où le hook, trié en tête, **masquait** le vrai `src/…/cli.py::main`.
+- **N'affecte QUE les opérations** (`find_entrypoints` + le filtre au merge py+ts) — `symbols.jsonl` /
+  `calls.jsonl` restent **inchangés** : tests & tooling restent du code réel dans la carte. Filtre appliqué
+  aussi au jeu fusionné pour couvrir le TS. Surchargeable par `.codemap.toml [perimeter] exclude`.
+- **Bump VOULU** : invalide le cache cockpit (clé `(sha, schema_version)`) → les opérations déjà indexées se
+  reconstruisent, nettoyées. Aucun champ retiré (additif). Déterminisme byte-identique conservé.
+
 ### Tests (durcissement transverse T — passe dédiée, **contrat-neutre**, aucun bump de schéma)
 - **Déterminisme cross-OS verrouillé** (`test_transverse_hardening.py`) : le même projet écrit en `\r\n` ou
   `\n` produit des index **byte-identiques** (les 6 fichiers jsonl + manifests) et **aucun `\r`** ne fuit
