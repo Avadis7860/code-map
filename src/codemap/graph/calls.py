@@ -32,6 +32,32 @@ ENGINE = "calls-py-v1"
 # Noms builtin (appels omis : hors périmètre projet).
 _BUILTINS = frozenset(dir(builtins))
 
+# Noms de MÉTHODES des types builtin (dict/str/Path/…) qui COLLISIONNENT souvent avec des noms de méthodes
+# projet. Un appel `x.get()` sur un receveur au TYPE INCONNU est presque toujours `dict.get` (externe), mais
+# comme `get` peut aussi être une méthode projet, il trébuchait sur la porte `attr in method_names` et
+# devenait une arête `indirect` (263 `.get` sur cockpit → 75 % du bruit). On les traite comme n'importe quel
+# appel externe → OMIS (cohérent avec `.read_text`/`.append` déjà omis, cf. plus bas). Le receveur TYPÉ passe
+# AVANT par l'inférence de type (un `Store().get()` reste résolu) ; le vrai dispatch dynamique (dispatch,
+# getattr) reste `indirect`. Littéral EXPLICITE (jamais `dir(dict)` : le set varierait entre Python 3.11 prod
+# et 3.12 dev → sortie non déterministe cross-env). Conservateur : PAS de verbes génériques ambigus côté
+# domaine (`add/remove/index/count/copy/sort/put`), qui restent `indirect`. Ajustable si bruit résiduel.
+_BUILTIN_METHODS = frozenset({
+    # dict
+    "get", "keys", "items", "values", "update", "setdefault", "pop", "popitem", "clear", "fromkeys",
+    # str / bytes
+    "join", "split", "rsplit", "splitlines", "strip", "lstrip", "rstrip", "format", "format_map",
+    "encode", "decode", "replace", "startswith", "endswith", "lower", "upper", "title", "capitalize",
+    "casefold", "zfill", "ljust", "rjust", "center", "partition", "rpartition", "translate", "expandtabs",
+    "isdigit", "isalpha", "isalnum", "isspace", "isupper", "islower",
+    # pathlib.Path (collisions fréquentes)
+    "resolve", "joinpath", "exists", "is_file", "is_dir", "read_text", "write_text", "read_bytes",
+    "write_bytes", "glob", "rglob", "mkdir", "iterdir", "with_suffix", "with_name", "relative_to", "absolute",
+    "samefile", "unlink", "rename",
+    # dunders de collision (super().__init__, protocoles)
+    "__init__", "__enter__", "__exit__", "__iter__", "__next__", "__call__", "__len__", "__getitem__",
+    "__setitem__", "__contains__",
+})
+
 # Champs de nœuds de contrôle qui introduisent une garde/branche dans la pile.
 _BRANCH_FIELDS = frozenset({"body", "orelse", "finalbody", "handlers", "cases"})
 _BRANCH_NODES = (
@@ -305,22 +331,23 @@ def _resolve(
                     # méthode absente du type connu (héritée/externe) → retombée sur l'heuristique
             # base = variable locale (instance) : type inconnu (hors périmètre AST-only). Si le nom de
             # méthode a un PROPRIÉTAIRE UNIQUE dans le projet → arête proposée (heuristic/low) ; sinon
-            # trou signalé avec les candidats. Nom absent des méthodes projet → objet externe → omis.
-            if attr in lut.method_names:
+            # trou signalé avec les candidats. Nom absent des méthodes projet (ou nom builtin homonyme :
+            # `.get`/`.resolve`… presque toujours dict/Path) → objet externe → omis.
+            if attr in lut.method_names and attr not in _BUILTIN_METHODS:
                 owners = lut.method_owners[attr]
                 if len(owners) == 1:
                     return edge(owners[0], attr, "heuristic", "low")
                 return edge(None, attr, "indirect", "low", "indirect",
                             f"instance-method:{attr}", owners)
-            return None  # méthode d'objet externe (.read_text, .append…) → omis
+            return None  # méthode d'objet externe (.read_text, .append, .get…) → omis
         # base = résultat d'un subscript/appel : type inconnu. On ne signale QUE si `attr` matche une
         # méthode projet (sinon c'est une méthode stdlib chaînée — `foo().strip()` — → bruit, omis).
         if isinstance(base, ast.Subscript):  # d[k].attr()
-            if attr in lut.method_names:
+            if attr in lut.method_names and attr not in _BUILTIN_METHODS:
                 return edge(None, attr, "indirect", "low", "indirect", _dispatch_via(base))
             return None
-        if isinstance(base, ast.Call):  # factory().attr() / registry().attr()
-            if attr in lut.method_names:
+        if isinstance(base, ast.Call):  # factory().attr() / registry().attr() / super().__init__()
+            if attr in lut.method_names and attr not in _BUILTIN_METHODS:
                 return edge(None, attr, "indirect", "low", "indirect", _call_via(base, attr))
             return None
         return None  # chaîne d'attributs profonde → omis (bruit)

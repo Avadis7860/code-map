@@ -4,6 +4,17 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Changé — dé-bruitage des appels `indirect` (schema_version **1.5.0 → 1.6.0**)
+- Un appel de méthode au nom **builtin** (`get`/`keys`/`resolve`/`split`/… — `_BUILTIN_METHODS`) sur un
+  receveur au **type inconnu** est désormais **omis** (traité comme externe, comme `.read_text`/`.append`
+  déjà), au lieu d'être émis en `indirect` juste parce que le nom **collisionne** avec une méthode projet.
+- Motif : `get` = `dict.get` (externe, ubiquiste) ET nom de 5 méthodes projet sur cockpit → chaque `dict.get`
+  trébuchait sur la porte `attr in method_names` et devenait un faux trou. **Dogfood** : cockpit
+  **18.3 % → 2.7 %** d'`indirect` (263 `.get` omis) ; code-map 4.0 % → 3.8 % (pas de sur-omission). Le vrai
+  dispatch dynamique (dispatch-table, getattr, méthodes projet non-builtin ambiguës) reste `indirect`.
+- **Rien d'inventé** (canal d'honnêteté intact) ; le receveur **typé** reste résolu (inférence de type, en
+  amont de l'exclusion). Aucun champ/kind retiré. Bump VOULU : invalide le cache cockpit → flots reconstruits nets.
+
 ### Changé — découverte d'entry points scopée au produit (schema_version **1.4.0 → 1.5.0**)
 - `find_entrypoints` n'inspecte plus que la **surface produit** : le **tooling** (dot-dossiers `.claude`,
   `.github`, `.vscode`…) et le **scope de test** (`tests/`, `fixtures/`, `test_*.py`, `*_test.py`,

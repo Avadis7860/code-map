@@ -17,3 +17,8 @@ class Gadget:
 class Sprocket:
     def build(self):
         return "sprocket"
+
+
+class Store:
+    def get(self, key):  # `get` COLLISIONNE avec dict.get (builtin) → un `.get()` non typé doit être OMIS,
+        return key       # mais un `Store().get()` TYPÉ reste résolu par inférence de type.

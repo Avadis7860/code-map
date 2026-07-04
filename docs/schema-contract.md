@@ -149,6 +149,11 @@ visuel du cockpit. Une ligne = un `ast.Call` d'un corps de fonction du périmèt
   `*_registry()`), `dynamic-call`/`getattr` (`getattr(x,n)()`, `f()()`), `instance-method:<attr>` (appel
   de méthode sur variable non typée dont le nom matche une méthode projet), `self-method-unresolved:<attr>`
   (héritée/externe), `ambiguous:<name>`/`ambiguous-module-attr` (plusieurs candidats → `candidates` listés).
+  **v1.6.0** : `instance-method:<attr>` n'est émis que pour des noms **non-builtin**. Un appel de méthode au
+  nom **builtin** (`get`/`keys`/`resolve`/`split`/…, cf. `_BUILTIN_METHODS`) sur un receveur non typé est
+  traité comme **externe → omis** (c'est presque toujours `dict.get`/`Path.resolve`), même si le nom
+  collisionne avec une méthode projet — sinon il fabriquait une fausse arête `indirect` (le récepteur **typé**
+  reste résolu par inférence de type, en amont).
 
 **Règle d'honnêteté (hérité du canal `signals` de front-map, pas réinventé).** Un appel vers stdlib/tiers
 (hors périmètre, builtin, méthode d'objet externe) est **omis** (pas une arête). Un appel intra-projet

@@ -34,3 +34,12 @@ def reassigned_is_conservative(flag):
     x = models.Widget()
     x = something_else()   # noqa: F821 — réaffecté → binding empoisonné (on ne devine plus)
     return x.paint()       # NE doit PAS être "local" : retombe en heuristic (Widget.paint, owner unique)
+
+
+def builtin_name_untyped_omitted(cfg):
+    return cfg.get("k")    # receveur NON typé + nom builtin (dict.get) → OMIS, même si Store.get existe
+
+
+def builtin_name_typed_resolves():
+    s = models.Store()     # type inféré : s : Store
+    return s.get("k")      # receveur TYPÉ → résolu "local" pkg/models.py::Store.get (l'inférence passe AVANT)

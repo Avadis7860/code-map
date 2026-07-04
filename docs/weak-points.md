@@ -115,3 +115,16 @@ même label (`cli:main`) où le hook, trié en tête, **masquait** le vrai `src/
 la liste d'opérations se nettoie. Filtre ré-appliqué au jeu fusionné py+ts. `schema_version` bumpé 1.4.0 →
 1.5.0 (invalide le cache cockpit). Dogfood : `code-map flow --list` sur code-map passe de 16 à 10 opérations,
 zéro bruit, zéro collision de label.
+
+## Dé-bruitage des appels `indirect` : collision de nom builtin↔projet (v1.6.0)
+
+Trouvé en explorant le graphe Flow du cockpit : **énormément** d'arêtes `indirect` (18.3 %), dont **75 %
+= `.get()`** (263). Cause : code-map omet déjà les méthodes d'objet externe (`.read_text`…), MAIS émet une
+arête `indirect` pour un appel de méthode sur receveur non typé **si le nom matche une méthode projet**
+(`attr in method_names`). Or `get` est à la fois `dict.get` (externe) ET le nom de 5 méthodes projet → chaque
+`dict.get()` devenait un faux trou. Fix : `_BUILTIN_METHODS` (littéral explicite, jamais `dir()` — skew
+Python 3.11 prod / 3.12 dev) ; un nom builtin sur receveur non typé est traité comme externe → **omis**. Le
+receveur **typé** reste résolu (inférence de type, en amont). Dogfood : cockpit 18.3 % → 2.7 %, code-map
+4.0 % → 3.8 % (pas de sur-omission ; dispatch-table/getattr conservés). Pattern transférable : une collision
+de nom builtin↔projet transforme des appels externes en faux trous — l'omission cohérente dé-bruite sans rien
+inventer.

@@ -33,4 +33,10 @@ __version__ = "0.1.0"
 # N'affecte QUE `find_entrypoints`/le manifest d'entrypoints — `symbols.jsonl`/`calls.jsonl` restent
 # INCHANGÉS (la carte reste complète). Aucun champ retiré. Le bump est VOULU : il invalide le cache cockpit
 # (clé (sha, schema)) → les opérations déjà indexées se reconstruisent, nettoyées.
-SCHEMA_VERSION = "1.5.0"
+# 1.6.0 : dé-bruitage des appels `indirect` — un appel de méthode au nom BUILTIN (`get`/`resolve`/`keys`/…,
+# cf. `_BUILTIN_METHODS`) sur un receveur au type inconnu est désormais traité comme EXTERNE → omis (comme
+# `.read_text` déjà), au lieu d'être une fausse arête `indirect` juste parce que le nom collisionne avec une
+# méthode projet. `indirect_ratio` ne compte plus que le vrai dispatch dynamique (dispatch-table, getattr).
+# Le receveur TYPÉ reste résolu (inférence de type, avant l'heuristique). Aucun champ/kind retiré ; changement
+# de comportement (moins d'arêtes). Bump VOULU : invalide le cache cockpit → les flots se reconstruisent nets.
+SCHEMA_VERSION = "1.6.0"

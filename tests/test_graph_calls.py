@@ -162,6 +162,30 @@ def test_reassignment_poisons_type_inference():
     assert e["callee"] == "pkg/models.py::Widget.paint"
 
 
+# ---------- v1.6.0 : dé-bruitage — nom de méthode BUILTIN sur receveur non typé → externe → OMIS ----------
+
+def test_builtin_method_name_untyped_is_omitted_despite_project_owner():
+    """`cfg.get("k")` sur un receveur NON typé : `get` est un nom builtin (dict.get) — omis comme
+    `.read_text`, MÊME si `Store.get` existe dans le projet (la collision de nom ne fabrique plus une fausse
+    arête indirect). C'est le fix du bruit `.get` (263 arêtes sur cockpit)."""
+    assert _edges(_rows(), "resolve_deep.py::builtin_name_untyped_omitted", "get") == []
+
+
+def test_builtin_method_name_typed_still_resolves():
+    """`s = models.Store() ; s.get("k")` — receveur TYPÉ : l'inférence de type passe AVANT l'exclusion builtin
+    → l'appel projet légitime reste résolu (`local`), on ne le perd pas."""
+    (e,) = _edges(_rows(), "resolve_deep.py::builtin_name_typed_resolves", "get")
+    assert e["resolution"] == "local"
+    assert e["callee"] == "pkg/models.py::Store.get"
+
+
+def test_genuine_dynamic_dispatch_still_signalled():
+    """Garde-fou anti-sur-omission : le vrai dispatch dynamique (dispatch-table) reste `indirect` — on n'a pas
+    élargi l'omission au-delà des noms builtin."""
+    (e,) = _edges(_rows(), "app.py::dispatch_inline", "HANDLERS")
+    assert e["resolution"] == "indirect" and e["via"] == "dispatch-table:HANDLERS"
+
+
 def test_generate_writes_index_and_manifest(tmp_path: Path):
     out = tmp_path / ".codemap"
     symmod.build(CS, out, engines=["python"])  # calls.generate lit symbols.jsonl
