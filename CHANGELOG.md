@@ -4,6 +4,27 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Performance (durcissement P4 — élagage de la descente)
+- **`core/walk.py` coupe la descente au lieu de matérialiser tout l'arbre.** Avant : `sorted(root.rglob("*"))`
+  énumérait (et `stat`ait) **tous** les chemins du dépôt avant de filtrer — sur le cockpit, ~19 k chemins
+  (dont ~10,5 k dans `node_modules`, ~1,2 k dans `.git`) stat'és pour indexer **85** `.py`, et ce **×7 passes
+  par build** (symbols + scripts + calls + manifests + entry points). Désormais `os.walk` élague `dirnames`
+  in-place → `node_modules`/`.git`/`.venv`/caches **jamais ouverts**. Sortie **byte-identique** : les fichiers
+  retenus sont re-triés par leur `Path` (même clé que l'ancien `sorted(rglob)`) → l'ordre des lignes de
+  `symbols.jsonl` et les rollups committés ne bougent pas (aucun bump de schéma : P4 est **neutre au
+  contrat**).
+- **Mesuré (build `--force`)** : code-map 2.26→**0.30 s** (7,5×), cockpit 8.62→**0.71 s** (**12×**), front-map
+  2.23→**0.17 s** (13×). Rebuild à vide (rien de changé) sur cockpit : 8.17→**0.70 s**.
+- **Garde symlink** : `os.walk(followlinks=False)` + élagage des dossiers liés + saut des fichiers liés →
+  anti-boucle et pas d'indexation hors arbre. Verrouillé par `tests/test_walk.py` (équivalence à la référence
+  `sorted(rglob)`, élagage sans ouverture, symlinks fichier/dossier).
+- **Scope délibérément resserré** (grounding sur la mesure) : l'incrémental **par fichier** de `scripts.jsonl`
+  et `calls.jsonl` a été **écarté** — leurs records sont **cross-fichier** (`imported_by`, résolution des
+  callees dépendent d'AUTRES fichiers), donc une réutilisation par hash de fichier serait un **bug de
+  correction**, pas une optimisation ; et le parallélisme opt-in a été écarté car le coût dominant était
+  l'**énumération**, pas le parsing (déjà parse-once en P1) — builds désormais sub-seconde. Voir le
+  post-mortem de la mission pour la trace de décision.
+
 ### Ajouté (durcissement P3 — profondeur de résolution d'appels)
 - **`resolution:"local"`** dans `calls.jsonl` (schema **1.2.0**, confiance haute) — trois liaisons locales,
   bornées et honnêtes, résolvent ce qui l'était statiquement sans quitter l'AST : **fonction locale/closure**

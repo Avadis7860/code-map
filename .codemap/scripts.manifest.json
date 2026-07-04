@@ -15,7 +15,7 @@
     "src/codemap/core/jsonl.py": "421c97805e3febd9f1dd76d9f4069ca7dc55f17ca3cf03d709cb9930af30954d",
     "src/codemap/core/pyast.py": "d6eae3239491e2d5588a9e2f03f96ea5b4c726a45ade0d3c01845f168aab4835",
     "src/codemap/core/roots.py": "6f86291e930e0b2b45af2af1054740524bca6ec3725ed99b848aea3d2172adf2",
-    "src/codemap/core/walk.py": "fb2ae519402935cc35c43d08200faba73e304b71bf2ac458e5223949f51518ed",
+    "src/codemap/core/walk.py": "e2c5ef57926d52df581169de1fefc6d134d5400d91c108913fe5717e1fe146ce",
     "src/codemap/engines/__init__.py": "7527a9898e7390244c97f07a10b637afb67f7b746e9505812f46bfdaf9258663",
     "src/codemap/engines/base.py": "c78c287eb1385296bd79f398ad1bd1ee9f492a775678c43ac3168196971ac50d",
     "src/codemap/engines/python_ast.py": "5ea10c3866527f4f02bd0bb109e50c1cb69853b04fc68e6e152ca94b50f400d2",
@@ -70,7 +70,8 @@
     "tests/test_skeleton.py": "9a0e4afd94e58cee4bcdf24bcbddd6d815d7c9f84296dc298b2d294a17b51355",
     "tests/test_symbols.py": "7020fcb1c43835a4b007a9e22674999cc36b5b00c089a1abfe849ac8cb0f150e",
     "tests/test_typescript_imports.py": "484631eea013e1a4dcb367f8b7b3f50085df1c6960446ed16de152834b0c47b7",
-    "tests/test_typescript_ts.py": "17c41a62dee3cdb9ea6b38f3dd3deed86496d89c7ffd74468a3937d1d873cfc5"
+    "tests/test_typescript_ts.py": "17c41a62dee3cdb9ea6b38f3dd3deed86496d89c7ffd74468a3937d1d873cfc5",
+    "tests/test_walk.py": "0fbf92b8f0a04b241b554ba04f5c4860b9df2b465e08ceb66a4257e3eb4426b9"
   },
   "ts_available": true
 }

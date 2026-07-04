@@ -52,6 +52,16 @@ les symboles par hash de fichier sans tenir compte de `schema_version` → aprè
 nom d'engine), les fichiers inchangés gardaient des **symboles périmés superficiels**. La signature de
 réutilisation inclut désormais `schema_version` (régression verrouillée).
 
-**Restant (P4→P7)** : perf/incrémentalité (walk prunant `node_modules`, incrémental scripts+calls) · hygiène
-config (`--out`, `config.exclude` sur symboles, `.gitignore`) · DX-requête (callers transitifs, `where`
-enrichi, `schema_version` négocié côté cockpit) · parité TypeScript (`calls-ts-v1`, barrels).
+**P4 livré** : élagage de la descente (`core/walk.py`) — `os.walk` coupe `node_modules`/`.git`/`.venv`
+in-place au lieu de `sorted(rglob("*"))`+filtre (le cockpit stat'ait ~19 k chemins ×7 passes pour indexer 85
+`.py`). Build `--force` : cockpit **8.62→0.71 s** (12×), code-map 2.26→0.30 s, front-map 2.23→0.17 s ; rebuild
+à vide 8.17→0.70 s. Sortie **byte-identique** (re-tri par `Path`) → **neutre au contrat** (pas de bump de
+schéma). Garde symlink (anti-boucle, pas d'indexation hors arbre). **Scope resserré sur la mesure** :
+l'incrémental **par fichier** de `scripts.jsonl`/`calls.jsonl` est écarté — records **cross-fichier**
+(`imported_by`, résolution des callees ← d'autres fichiers) ⇒ réutilisation par hash de fichier = bug de
+**correction**, pas d'optim ; parallélisme écarté (coût dominant = énumération, pas parsing — déjà parse-once
+P1 ; builds sub-seconde). Verrou : `tests/test_walk.py`.
+
+**Restant (P5→P7)** : hygiène config (`--out`, `config.exclude` sur symboles, `.gitignore`) · DX-requête
+(callers transitifs, `where` enrichi, `schema_version` négocié côté cockpit) · parité TypeScript
+(`calls-ts-v1`, barrels).
