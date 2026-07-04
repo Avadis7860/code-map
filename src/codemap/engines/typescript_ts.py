@@ -30,11 +30,21 @@ _NODE_KIND = {
     "generator_function_declaration": "function",
     "class_declaration": "class",
     "abstract_class_declaration": "class",
+    "class": "class",  # classe anonyme (`export default class {}`)
     "interface_declaration": "type",
     "type_alias_declaration": "type",
     "enum_declaration": "type",
+    "internal_module": "type",  # `namespace X {}` / `module X {}` (conteneur → descend dans ses membres)
     "method_definition": "method",
 }
+
+_QUOTES = ("'", '"', "`")
+# Valeurs `const` non-UPPER retenues comme symboles (données de module : objet/tableau/littéral typé). Un
+# `const x = foo()` (résultat d'appel) N'est PAS un symbole (comme une affectation module-scope en Python).
+_CONST_VALUE_TYPES = frozenset({"object", "array", "as_expression", "satisfies_expression",
+                                "template_string"})
+# Nœuds anonymes d'un `export default` (sans nom → symbole nommé "default").
+_DEFAULT_ANON = frozenset({"function_expression", "arrow_function", "class", "object"})
 
 # Cache de parsers lang→Parser. `Any` (pas `object`) pour que mypy accepte `.parse()` sur la dép
 # optionnelle non typée (R1). `None` tant que non initialisé ; `{}` si tree-sitter indisponible.
@@ -98,6 +108,52 @@ def _arrow_or_func(value_node: Any) -> bool:
     return value_node is not None and value_node.type in ("arrow_function", "function_expression")
 
 
+def _string_value(src: bytes, node: Any) -> str:
+    """Contenu d'un nœud `string` tree-sitter, quotes retirées (spécifieur de module d'un re-export)."""
+    raw = _text(src, node)
+    return raw[1:-1] if len(raw) >= 2 and raw[0] in _QUOTES else raw
+
+
+def _body_of(node: Any) -> Any:
+    """Corps d'une déclaration (champ `body`, avec repli sur le 1er enfant conteneur) — robuste aux
+    variantes de nommage de champ entre versions de grammaire tree-sitter."""
+    body = node.child_by_field_name("body")
+    if body is not None:
+        return body
+    for c in node.named_children:
+        if c.type in ("enum_body", "statement_block", "class_body"):
+            return c
+    return None
+
+
+def _enum_member_name(src: bytes, m: Any) -> str:
+    """Nom d'un membre d'enum : `Red` (property_identifier) ou `Green = 2` (enum_assignment)."""
+    if m.type == "property_identifier":
+        return _text(src, m)
+    if m.type == "enum_assignment":
+        n = m.child_by_field_name("name")
+        return _text(src, n) if n is not None else ""
+    return ""
+
+
+def _reexport_name(src: bytes, es: Any) -> str:
+    """Nom EXPORTÉ d'un `export_specifier` (`x` → `x` ; `a as b` → `b` : c'est `b` qui est surfacé)."""
+    alias = es.child_by_field_name("alias")
+    if alias is not None:
+        return _text(src, alias)
+    name = es.child_by_field_name("name")
+    return _text(src, name) if name is not None else _text(src, es)
+
+
+def _default_anon(node: Any) -> Any:
+    """Nœud anonyme d'un `export default <anon>` (fonction/arrow/classe/objet sans nom) — sinon None
+    (un `export default foo` nommé passe par le champ `declaration`, résolu normalement)."""
+    for c in node.named_children:
+        if c.type in _DEFAULT_ANON:
+            return c
+    return None
+
+
 class TypeScriptExtractor:
     """Implémente `engines.base.Extractor` pour TS/TSX via tree-sitter (best-effort)."""
 
@@ -147,17 +203,30 @@ class TypeScriptExtractor:
         def handle_decl(node: Any, scope: str = "module") -> None:
             kind = _NODE_KIND.get(node.type)
             if kind == "class":
-                row(_name_of(data, node), "class", _name_of(data, node), node, scope)
-                body = node.child_by_field_name("body")
+                cls = _name_of(data, node) or "default"  # classe anonyme (`export default class`)
+                row(cls, "class", cls, node, scope)
+                body = _body_of(node)
                 if body is not None:
-                    cls = _name_of(data, node)
                     for m in body.named_children:
                         if m.type == "method_definition":
                             row(_name_of(data, m), "method", _signature(data, m), m, cls)
             elif kind == "function":
-                row(_name_of(data, node), "function", _signature(data, node), node, scope)
+                row(_name_of(data, node) or "default", "function", _signature(data, node), node, scope)
             elif kind == "type":
-                row(_name_of(data, node), "type", _name_of(data, node), node, scope)
+                tname = _name_of(data, node)
+                row(tname, "type", tname, node, scope)
+                if node.type == "enum_declaration":        # membres d'enum → champs (scope = enum)
+                    body = _body_of(node)
+                    for m in (body.named_children if body is not None else []):
+                        mn = _enum_member_name(data, m)
+                        if mn:
+                            row(mn, "field", mn, m, tname)
+                elif node.type == "internal_module":       # namespace → descend (membres scope = NS)
+                    body = _body_of(node)
+                    for c in (body.named_children if body is not None else []):
+                        inner = c.child_by_field_name("declaration") if c.type == "export_statement" else c
+                        if inner is not None:
+                            handle_decl(inner, tname)
             elif node.type in ("lexical_declaration", "variable_declaration"):
                 for d in node.named_children:
                     if d.type != "variable_declarator":
@@ -169,13 +238,33 @@ class TypeScriptExtractor:
                     name = _text(data, nm)
                     if _arrow_or_func(val):
                         row(name, "function", _signature_of_arrow(name, val), node, scope)
-                    elif name.isupper():
-                        row(name, "const", name, node, scope)
+                    elif name.isupper() or (val is not None and val.type in _CONST_VALUE_TYPES):
+                        row(name, "const", name, node, scope)  # UPPER (toute valeur) OU objet/tableau
 
         for node in tree.root_node.named_children:
-            target = node
-            if node.type == "export_statement":
-                decl = node.child_by_field_name("declaration")
-                target = decl if decl is not None else node
-            handle_decl(target)
+            if node.type == "expression_statement":        # namespace NON exporté = wrappé (grammaire TS)
+                inner = node.named_children[0] if node.named_children else None
+                if inner is not None and inner.type == "internal_module":
+                    handle_decl(inner)
+                continue
+            if node.type != "export_statement":
+                handle_decl(node)
+                continue
+            decl = node.child_by_field_name("declaration")
+            if decl is not None:                           # `export <decl>` → déclaration normale
+                handle_decl(decl)
+                continue
+            clause = next((c for c in node.named_children if c.type == "export_clause"), None)
+            source = node.child_by_field_name("source")
+            if clause is not None and source is not None:  # barrel : `export {x} from './y'` → re-exports
+                spec = _string_value(data, source)
+                for es in clause.named_children:
+                    if es.type == "export_specifier":
+                        exp = _reexport_name(data, es)
+                        if exp:
+                            row(exp, "reexport", f"→ {spec}", es, "module")
+                continue
+            anon = _default_anon(node)                     # `export default <anon>` → symbole "default"
+            if anon is not None:
+                row("default", "class" if anon.type == "class" else "function", "default", anon, "module")
         return syms

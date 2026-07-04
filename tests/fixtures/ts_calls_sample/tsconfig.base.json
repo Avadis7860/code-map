@@ -1,0 +1,10 @@
+{
+  // base partagée (testée via `extends`) : porte baseUrl + les alias @/*
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"],
+      "@/lib": ["src/lib/index.ts"]
+    }
+  }
+}

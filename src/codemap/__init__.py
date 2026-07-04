@@ -21,4 +21,10 @@ __version__ = "0.1.0"
 # --transitive`, pagination `where` (`total`+`offset`). Aucun champ de record jsonl retiré/renommé ; un
 # consommateur 1.2 ignore les nouveautés. Le bump rend `--schema-version` signifiant pour la négociation et
 # invalide proprement le cache d'index côté consommateur (clé += schema_version).
-SCHEMA_VERSION = "1.3.0"
+# 1.4.0 : P7 — parité TypeScript (additive). Nouveau moteur `calls-ts-v1` (graphe d'appels TS fusionné dans
+# `calls.jsonl`) + entry points TS (routes tanstack/react-router, bootstrap `createRoot().render`) → `flow`
+# marche sur le TS ; nouveaux `kind` de symboles TS (`reexport` de barrel, `field` d'enum) ; l'engine
+# du manifest peut lister deux moteurs (`calls-py-v1+calls-ts-v1`). Aucun champ retiré. Le bump est VOULU : il
+# invalide le cache cockpit (clé (sha, schema)) → les projets TS déjà indexés se reconstruisent AVEC leurs
+# flots TS (dogfood exact du mécanisme du trou porté #1, P6).
+SCHEMA_VERSION = "1.4.0"

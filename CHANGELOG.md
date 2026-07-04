@@ -4,6 +4,41 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Ajouté (durcissement P7 — parité TypeScript)
+- **Moteur `calls-ts-v1`** (`graph/typescript_calls.py`) : graphe d'appels TypeScript par tree-sitter, au
+  **même schéma figé** que `calls-py-v1` — 1 ligne/site d'appel, `resolution`/`confidence`, arête `indirect`
+  signalée, `branch`/`order`. Fusionné dans le **même `calls.jsonl`** que Python (`calls.generate` est
+  multi-langage) → `flow`/`paths`/`callers --transitive` (agnostiques au langage) marchent sur le TS **sans
+  modification**. Résolution appuyée sur les **liaisons d'import nommées** de TS (plus précises que Python) :
+  `import` (avec **suivi de barrel** `export … from` / `export *` jusqu'à la vraie définition), `direct`
+  (même fichier), `self` (`this.method()`), `local` (closure du corps), `heuristic` (méthode d'instance à
+  propriétaire unique), `indirect` (dispatch dynamique — signalé, jamais inventé).
+- **Entry points TypeScript** : routes **tanstack**/**react-router** (`createRoute({path, component})`,
+  `{path, element:<C/>}`) → opération `route <path>` ; **bootstrap** d'app (`createRoot(el).render(<App/>)`,
+  `ReactDOM.render`) → `app:<Composant>`. Le composant est résolu en son id `file::Composant` via les imports
+  (composant hors périmètre → pas d'entrée fantôme). Le `render(<X/>)` nu de `@testing-library` est **exclu**
+  (un rendu de test n'est pas une opération produit).
+- **Symboles TS enrichis** (`engines/typescript_ts.py`) : `const` **non-UPPER** objet/tableau, membres
+  d'**enum** (`kind:"field"`, scope = enum), **namespace** + ses membres (scope = namespace), `export default`
+  **anonyme** (nommé `"default"`), **re-exports barrel** (`export {x} from` / `export {a as b} from` →
+  `kind:"reexport"`, nom exporté). Les `reexport` sont **exclus** du LUT de résolution d'appels (pointeurs,
+  pas définitions → pas de fausse ambiguïté).
+- **`tsconfig extends`** suivi dans `_load_aliases` (chaîne bornée, enfant gagnant) : les alias `paths` d'une
+  base partagée arrivent enfin — cas très courant (un `tsconfig.json` de repo étend une base). `baseUrl` d'un
+  autre dossier (rare, aucun corpus) différé.
+- **Contrat `schema_version` → 1.4.0** (additif) : nouveau moteur + nouveaux `kind` TS. Bump **voulu** — il
+  invalide le cache d'index cockpit (clé `(sha, schema)`) → les projets TS déjà indexés se **reconstruisent
+  avec leurs flots TS** (dogfood exact du mécanisme du trou porté #1, P6).
+
+### Écarté (durcissement P7 — sur mesure)
+- **Inférence de type locale TS** (`const w = new Widget(); w.paint()` lié au ctor, façon P3 Python) : le
+  corpus réel (`cockpit/web`) est **fonctionnel** (peu de classes appelées sur instance) — `indirect_ratio`
+  déjà **0.0** sur 109 arêtes sans elle. Point d'extension noté, pas de machinerie spéculative.
+- **Callers imbriqués** (handlers `const onX = () => …` comme *callers* séparés) : les appels utiles du corps
+  d'un composant sont **top-level** dans l'arrow → déjà captés ; l'imbrication ajouterait du bruit sans gain
+  mesuré.
+- **`tsconfig` project-references / monorepo** : aucun corpus ne l'utilise → différé (pas de forward-eng).
+
 ### Ajouté (durcissement P6 — surface de requête & contrat inter-repos)
 - **Enveloppe de sortie uniforme** : tout verbe JSON porte désormais `ok` (bool) + `schema_version`
   (centralisé dans `cli._emit`). Le succès est `ok:true` ; un échec **logique** (entrée introuvable, index

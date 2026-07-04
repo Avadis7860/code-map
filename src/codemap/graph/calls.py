@@ -614,23 +614,45 @@ def build(root: Path, config: Config, symbols: list[dict]) -> list[dict]:
 def generate(root: Path, out_dir: Path, config: Config) -> dict:
     """Écrit `calls.jsonl` + `calls.manifest.json` (fraîcheur par hash) ; renvoie un résumé.
 
-    Lit `symbols.jsonl` (déjà bâti par `symbols.build` en amont dans le pipeline) pour la résolution des
-    callees. Reconstruction complète (la résolution est cross-fichier → pas de réutilisation par fichier)."""
+    Lit `symbols.jsonl` (déjà bâti par `symbols.build` en amont) pour la résolution des callees, puis
+    **fusionne** les arêtes Python (`calls-py-v1`) et TypeScript (`calls-ts-v1`, #P7) en UN `calls.jsonl`
+    selon `config.engines` — `flow.py` est agnostique au langage. Reconstruction complète (résolution
+    cross-fichier). L'engine du manifest liste les moteurs actifs (`calls-py-v1`/`calls-ts-v1`/les deux)."""
+    from codemap.engines import resolve_engines
+    from codemap.graph import typescript_calls
+
     root, out_dir = Path(root), Path(out_dir)
     symbols = load_symbols(out_dir)
-    rows = build(root, config, symbols)
+    keys = resolve_engines(root, config.engines)
 
-    sources = {rel: sha_text(p.read_text(encoding="utf-8", errors="replace"))
-               for p, rel in _py_pairs(root, config)}
+    rows: list[dict] = []
+    sources: dict[str, str] = {}
+    engines: list[str] = []
+    entrypoints: list[dict] = []
+
+    if "python" in keys:
+        rows += build(root, config, symbols)
+        entrypoints += find_entrypoints(root, config)
+        for p, rel in _py_pairs(root, config):
+            sources[rel] = sha_text(p.read_text(encoding="utf-8", errors="replace"))
+        engines.append(ENGINE)
+
+    if "ts" in keys:
+        rows += typescript_calls.build(root, config, symbols)
+        entrypoints += typescript_calls.find_entrypoints(root, config, symbols)
+        for p, rel in typescript_calls.ts_pairs(root, config):
+            sources[rel] = sha_text(p.read_text(encoding="utf-8", errors="replace"))
+        engines.append(typescript_calls.ENGINE)
+
+    entrypoints.sort(key=lambda e: (e["kind"], e["operation"], e["entry"]))
     resolved = sum(1 for r in rows if r["resolution"] != "indirect")
     indirect = len(rows) - resolved
     callers = len({r["caller"] for r in rows})
-    entrypoints = find_entrypoints(root, config)
 
     write_jsonl(out_dir / "calls.jsonl", rows)
     manifest = {
         "schema_version": SCHEMA_VERSION,
-        "engine": ENGINE,
+        "engine": "+".join(engines) if engines else ENGINE,
         "sources": sources,
         "edges_resolved": resolved,
         "edges_indirect": indirect,

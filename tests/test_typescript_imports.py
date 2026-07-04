@@ -32,6 +32,17 @@ def _require_ts() -> None:
         pytest.skip("extra [ts] absent — tree-sitter non installé")
 
 
+def test_load_aliases_follows_tsconfig_extends(tmp_path: Path):
+    """#P7 : les alias `paths` d'une base partagée arrivent par `extends` (cas courant : le tsconfig repo
+    étend une base qui porte baseUrl/paths). Sans suivi de `extends`, `@/*` ne résoudrait pas."""
+    (tmp_path / "tsconfig.base.json").write_text(
+        '{"compilerOptions":{"baseUrl":".","paths":{"@/*":["src/*"]}}}', encoding="utf-8")
+    # le tsconfig repo n'a AUCUN paths propre — tout vient de la base
+    (tmp_path / "tsconfig.json").write_text('{"extends":"./tsconfig.base"}', encoding="utf-8")  # sans .json
+    aliases = typescript_imports._load_aliases(tmp_path)
+    assert ("@/", "", ["src/*"]) in aliases  # prefix "@/", cible "src/*" (base résolue par extends)
+
+
 def test_graceful_when_unavailable(monkeypatch):
     """tree-sitter indisponible → build() == [] (jamais d'exception, jamais de faux orphelins)."""
     import codemap.engines.typescript_ts as ts_mod

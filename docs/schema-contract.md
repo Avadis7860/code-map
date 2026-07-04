@@ -11,7 +11,7 @@ Chaque **verbe de lecture** (`where`, `callers`, `imports`, `flow`, `paths`, `su
 `map`) émet un objet JSON sous **enveloppe uniforme** :
 
 ```json
-{ "ok": true, "schema_version": "1.3.0", "engine": "...", "...": "charge utile du verbe" }
+{ "ok": true, "schema_version": "1.4.0", "engine": "...", "...": "charge utile du verbe" }
 ```
 
 - **`ok`** (bool) : `true` = succès ; `false` = échec **logique** (entrée introuvable/ambiguë, index absent,
@@ -24,7 +24,7 @@ Chaque **verbe de lecture** (`where`, `callers`, `imports`, `flow`, `paths`, `su
   invalide), pas un résultat vide. Le consommateur cockpit applique déjà cette règle : il parse le stdout
   JSON quel que soit rc, et ne lève que sur un stdout **illisible**.
 
-**Négociation de version.** `codemap --schema-version` imprime la version du contrat (ici `1.3.0`) et sort,
+**Négociation de version.** `codemap --schema-version` imprime la version du contrat (ici `1.4.0`) et sort,
 **sans index bâti** — un consommateur l'interroge avant tout `build` pour (a) inclure `schema_version` dans
 sa **clé de cache** d'index (un bump ⇒ rebuild, jamais un index périmé servi), et (b) vérifier la
 compatibilité majeure. La même valeur figure dans chaque manifest (`schema_version`) et dans l'enveloppe de
@@ -58,11 +58,14 @@ payload porte `graph:"calls"` vs les champs `files`/`imported_by` du graphe d'im
 classes **imbriquées** (closures incluses, `scope` = qualname pointé), **champs de classe** annotés
 (`kind:"field"`, ex. dataclass/TypedDict), **décorateurs** (`decorators`), **type aliases** Python
 (`kind:"type"`), marqueur **async** (préfixe `async ` dans la signature), définitions **conditionnelles**
-(`if TYPE_CHECKING`/`try`). Évolution **additive** : aucun champ retiré/renommé ; un consommateur 1.0
-ignore simplement `decorators` et les nouveaux `kind`.
+(`if TYPE_CHECKING`/`try`). **Enrichissement TS (schema 1.4, P7)** : `const` non-UPPER objet/tableau, membres
+d'**enum** (`kind:"field"`, scope = enum), **namespace** + membres (scope = namespace), `export default`
+anonyme (`"default"`), **re-exports barrel** (`export {x} from` → `kind:"reexport"`, nom exporté ; ce sont des
+pointeurs, exclus de la résolution d'appels). Évolution **additive** : aucun champ retiré/renommé ; un
+consommateur 1.0 ignore simplement `decorators` et les nouveaux `kind`.
 
 Accompagné de `symbols.manifest.json` : `{schema_version, engines, available, langs, file_count,
-symbol_count, file_hashes: {rel: sha}}`. `schema_version` (**1.3.0**, présent aussi dans les manifests
+symbol_count, file_hashes: {rel: sha}}`. `schema_version` (**1.4.0**, présent aussi dans les manifests
 `scripts`/`calls`/`code-map`) permet à un consommateur de négocier le contrat. `file_hashes` pilote le build **incrémental** (fichier inchangé → symboles
 réutilisés). **Pas de `project_root` absolu** (R4) : ce serait le seul champ non déterministe cross-OS ;
 le manifest reste byte-identique WSL/Debian/macOS. `schema_version`+`engines`+`available` = signature de
@@ -158,18 +161,23 @@ Accompagné de `calls.manifest.json` : `{engine, sources: {rel: sha}, edges_reso
 indirect_ratio, caller_count, entrypoints}` → fraîcheur par hash (comme `scripts.manifest.json`) ;
 `indirect_ratio` élevé sur une opération signale au lecteur un flot **partiel *by design***.
 `entrypoints` = les **racines de flot** auto-découvertes (`[{operation, entry: "file::qualname", kind}]`,
-`kind ∈ route|cli`), dédupliquées + triées. Patterns reconnus (schema 1.1, P2) : décorateurs de route
+`kind ∈ route|cli`), dédupliquées + triées. Patterns Python reconnus (schema 1.1, P2) : décorateurs de route
 `@router.get/post/websocket(...)` **et** enregistrement fonctionnel (`add_api_route`/`add_url_rule`) →
 `route` ; tables de dispatch module-scope (`{"gate": _h_gate}`), **argparse** (`add_parser("verb")`↔
 `set_defaults(func=…)`, liaison locale ou chaînée), **click/typer** (`@app.command()`), et bloc
-`if __name__ == "__main__"` → `cli`. Le verbe `codemap flow
+`if __name__ == "__main__"` → `cli`. Patterns **TypeScript** (schema 1.4, P7) : routes **tanstack**/
+**react-router** (`createRoute({path, component})`, `{path, element:<C/>}`) → `route <path>` ; **bootstrap**
+d'app (`createRoot(el).render(<App/>)`, `ReactDOM.render`) → `app:<Composant>` (kind `cli`) ; le `render(<X/>)`
+nu de `@testing-library` est exclu. Le verbe `codemap flow
 <opération>` fait un **BFS borné** depuis un entry point → un sous-graphe d'exécution `{operation, entry,
 nodes, edges, stats}` (les arêtes `indirect` y figurent comme feuilles signalées, non traversées) ;
 `--format mermaid` le sérialise en `flowchart TD` collable (arêtes résolues pleines, `indirect` en pointillé
 étiquetées par `via`). Les callers **imbriqués** portent un qualname pointé (`make_router.handler`) et ne
-sont que des callers (jamais des cibles résolues). Moteur : `calls-py-v1`
-(extraction AST Python ; un pendant `calls-ts-v1` par tree-sitter est prévu, même schéma). **Cache local**
-(non versionné, reconstructible par `codemap build`), comme `symbols.jsonl`.
+sont que des callers (jamais des cibles résolues). Moteurs : `calls-py-v1` (AST Python) **et** `calls-ts-v1`
+(tree-sitter, P7 — MÊME schéma), fusionnés dans un seul `calls.jsonl` ; `engine` du manifest liste les
+moteurs actifs (`calls-py-v1`, `calls-ts-v1`, ou `calls-py-v1+calls-ts-v1`). La résolution TS s'appuie sur
+les liaisons d'import nommées (avec **suivi de barrel** `export … from`/`export *`). **Cache local** (non
+versionné, reconstructible par `codemap build`), comme `symbols.jsonl`.
 
 ## `code-map.jsonl` — 1 ligne par sous-système (rollup, versionné)
 

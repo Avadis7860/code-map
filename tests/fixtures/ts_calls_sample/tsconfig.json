@@ -1,0 +1,5 @@
+{
+  // config repo : n'a AUCUN paths propre → les alias viennent de la base par `extends` (couvre #P7)
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {}
+}

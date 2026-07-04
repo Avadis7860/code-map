@@ -134,19 +134,39 @@ def _strip_jsonc(text: str) -> str:
     return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
 
 
-def _load_aliases(root: Path) -> list[tuple[str, str | None, list[str]]]:
-    """Lit `root/tsconfig.json` (JSONC-tolérant) → liste `(prefix, suffix|None, targets)` résolue contre
-    `baseUrl`. `suffix=None` = mapping exact (sans `*`) ; sinon `*` (prefix/suffix autour). Absent/illisible
-    → `[]` (fallback relatif-seul, jamais de crash)."""
-    p = root / "tsconfig.json"
-    if not p.is_file():
-        return []
+# Profondeur max de suivi de `extends` (chaîne de tsconfig de base) — garde anti-boucle.
+_EXTENDS_MAX = 5
+
+
+def _read_compiler_options(cfg: Path, depth: int = 0) -> dict:
+    """`compilerOptions` d'un tsconfig, chaîne `extends` **fusionnée** (enfant gagnant, cas très courant :
+    un `tsconfig.json` de repo étend une base partagée qui porte `baseUrl`/`paths`). JSONC-tolérant. Absent/
+    illisible/boucle → `{}`. Note : `baseUrl` est résolu relativement au tsconfig **racine** (repo) — le cas
+    d'un `baseUrl` défini dans une base d'un AUTRE dossier est rare (aucun corpus) et différé."""
+    if depth > _EXTENDS_MAX or not cfg.is_file():
+        return {}
     try:
-        data = json.loads(_strip_jsonc(p.read_text(encoding="utf-8", errors="replace")))
+        data = json.loads(_strip_jsonc(cfg.read_text(encoding="utf-8", errors="replace")))
     except Exception as e:  # noqa: BLE001
-        print(f"codemap: tsconfig.json illisible ({e}) — résolution d'alias TS désactivée", file=sys.stderr)
+        print(f"codemap: {cfg.name} illisible ({e}) — résolution d'alias TS partielle", file=sys.stderr)
+        return {}
+    parent: dict = {}
+    ext = data.get("extends")
+    if isinstance(ext, str):
+        ep = cfg.parent / ext
+        if not ep.name.endswith(".json"):  # `extends` peut omettre l'extension `.json`
+            ep = ep.with_name(ep.name + ".json")
+        parent = _read_compiler_options(ep, depth + 1)
+    return {**parent, **(data.get("compilerOptions") or {})}  # enfant gagnant
+
+
+def _load_aliases(root: Path) -> list[tuple[str, str | None, list[str]]]:
+    """Lit `root/tsconfig.json` (JSONC-tolérant, chaîne `extends` fusionnée) → liste `(prefix, suffix|None,
+    targets)` résolue contre `baseUrl`. `suffix=None` = mapping exact (sans `*`) ; sinon `*` (prefix/suffix
+    autour). Absent/illisible → `[]` (fallback relatif-seul, jamais de crash)."""
+    if not (root / "tsconfig.json").is_file():
         return []
-    co = data.get("compilerOptions") or {}
+    co = _read_compiler_options(root / "tsconfig.json")
     base = posixpath.normpath(co.get("baseUrl") or ".")
     paths = co.get("paths") or {}
     aliases: list[tuple[str, str | None, list[str]]] = []

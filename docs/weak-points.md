@@ -14,7 +14,7 @@ appliquer le correctif de sa ligne.
 | 6 | **Couplage au dispatcher du vault** : décorateurs `@contract.command`, dépendance `core/contract.py`. | `gen_*.py`, `code_map.py`, `dedup_report.py` | **Retiré** du standalone : l'outil ne connaît pas le cockpit. Le CLI est la seule porte ; un consommateur wrappe s'il veut. | (supprimé) |
 | 7 | **Sortie/chemins d'index en dur** : `INDEX_DIR = HERE/"index"`, `.claude/scripts/index/`. | `gen_code_map.py`, `gen_scripts_index.py` | Emplacement d'index **paramétré** (`--out`, défaut `<root>/.codemap/`). | `config.py`, toutes couches |
 | 8 | **Rollup Python-only** : `gen_code_map` n'agrège que des symboles Python ; le graphe d'imports ignore TS. | `gen_code_map.py` | Le rollup consomme `symbols.jsonl` **quel que soit le langage** (py+ts déjà unifiés). Le **graphe** TS reste à écrire → #9. | `rollup.py` |
-| 9 | **Pas de graphe d'imports TypeScript** : `imports`/`imported_by`/`callers` ne marchent que pour Python. | absent | **RÉSOLU (2026-07-02)** : `graph/typescript_imports.py` (tree-sitter) résout alias tsconfig `@/*`, relatif, extensions + barrels `index.*` ; `import type` = arête ; bare ignoré. `generate()` fusionne py+ts en un `scripts.jsonl`. Validé sur cobaye réel `cockpit/web`. | `graph/typescript_imports.py`, `graph/assemble.py`, `graph/build.py` |
+| 9 | **Pas de graphe TypeScript** : `imports`/`callers` ET le **graphe d'appels/`flow`** ne marchaient que pour Python. | absent | **RÉSOLU (imports 2026-07-02, appels/flow 2026-07-04 P7)** : `graph/typescript_imports.py` (tree-sitter) résout alias tsconfig `@/*` (+ `extends`), relatif, extensions + barrels `index.*`. **P7** : `graph/typescript_calls.py` (moteur `calls-ts-v1`, même schéma que py) + entry points TS (routes tanstack/react-router, bootstrap `createRoot().render`) → `flow` marche sur le TS. Validé sur cobaye réel `cockpit/web` (11 routes, 109 arêtes résolues). | `graph/typescript_imports.py`, `graph/typescript_calls.py`, `graph/calls.py`, `graph/assemble.py` |
 | 10 | **`--include` à sémantique ambiguë** : mélange `Path.match(glob)` ET `startswith(prefix)`. | `symindex._iter_py`, `tsindex._iter_ts` | Sémantique **unique** documentée (glob POSIX) via un `walk` partagé dans `core/`. | `core/walk.py` |
 | 11 | **Déterminisme cross-OS non garanti** : hash sensible aux CRLF selon `core.autocrlf`. | `core/hashing.py` | Lecture newline-universelle + `.gitattributes eol=lf` → hash stable multi-OS (voir `multi-os.md`). | `core/hashing.py`, `.gitattributes` |
 | 12 | **Pas de packaging** : invoqué par chemin, pas de version, pas d'entry point. | (tout) | `pyproject.toml` (hatchling, src-layout), `console_scripts = codemap`, extras `[ts]`/`[dev]`, version. | `pyproject.toml` |
@@ -81,4 +81,15 @@ auto) + **découplage du nom de fichier interne** de code-map. **Écarté sur me
 de `where` (sonde de rappel → 0 reformulation à zéro sur le corpus) ; verbe `surface` (redondant avec
 `map --include`). Verrous : `test_p6_query_contract.py` (code-map) + `test_codemap.py` (cockpit).
 
-**Restant (P7)** : parité TypeScript (`calls-ts-v1`, barrels, entry points TS, `tsconfig extends`).
+**P7 livré** : parité TypeScript. **Moteur `calls-ts-v1`** (`graph/typescript_calls.py`, tree-sitter, même
+schéma figé que `calls-py-v1`, fusionné dans un seul `calls.jsonl` — `flow`/`paths`/`callers --transitive`
+agnostiques au langage marchent sur le TS sans modif) : résolution `import` (avec **suivi de barrel**
+`export … from`/`export *`), `direct`, `self` (`this.method`), `local` (closure), `heuristic` (méthode
+d'instance à propriétaire unique), `indirect` (dispatch signalé). **Entry points TS** : routes tanstack/
+react-router → `route <path>`, bootstrap `createRoot().render(<App/>)` → `app:<Composant>` (rendu de test
+`@testing-library` exclu). **Symboles TS enrichis** : `const` non-UPPER, membres d'enum, namespace, `export
+default` anonyme, re-exports barrel (`kind:"reexport"`, exclus du LUT de résolution). **`tsconfig extends`**
+suivi. Schema **1.4.0** (bump additif voulu → invalide le cache cockpit, les projets TS se reconstruisent
+avec leurs flots). Dogfood `cockpit/web` : 11 routes, 109 arêtes résolues (`indirect_ratio` 0.0). Écarté sur
+mesure : inférence de type locale TS (corpus fonctionnel, 0.0 sans elle), callers imbriqués, project-refs/
+monorepo (aucun corpus). Verrous : `test_typescript_calls.py`, `test_typescript_ts.py::test_symbol_enrichers_p7`.
