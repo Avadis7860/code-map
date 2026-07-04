@@ -98,13 +98,17 @@ def build(root: Path, out_dir: Path, *, engines: list[str], include: list[str] |
         try:
             m = json.loads(man_path.read_text(encoding="utf-8"))
             prev_hashes = m.get("file_hashes", {})
-            prev_sig = (m.get("engines"), m.get("available"))
+            prev_sig = (m.get("schema_version"), m.get("engines"), m.get("available"))
         except Exception:  # noqa: BLE001 — manifest illisible → on rebuild proprement
             prev_hashes = {}
     for s in read_jsonl(sym_path):
         prev_by_file.setdefault(s["file"], []).append(s)
 
-    reuse_ok = prev_sig == (keys, available)  # R2 : dispo moteurs inchangée → réutilisation permise
+    # R2 : réutilisation par hash permise seulement si dispo moteurs ET version de schéma inchangées.
+    # `schema_version` est décisif : une évolution d'extraction (P1 récursif, P3…) bumpe le schéma sans
+    # forcément changer le NOM d'engine → sans lui, un fichier au contenu inchangé garderait ses symboles
+    # PÉRIMÉS (superficiels) après upgrade de code-map. L'inclure force la ré-extraction complète au bump.
+    reuse_ok = prev_sig == (SCHEMA_VERSION, keys, available)
 
     all_syms: list[Row] = []
     file_hashes: dict[str, str] = {}

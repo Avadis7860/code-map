@@ -115,6 +115,53 @@ def test_order_and_branch_stack():
     assert branch_edges[1]["branch"] == ["For:body"]
 
 
+# ---------- P3 : profondeur de résolution (fonction locale, alias, inférence de type locale) ----------
+
+def test_local_function_call_resolves():
+    """Appel d'une fonction locale (closure) — jusqu'ici omis en silence — désormais résolu `local`."""
+    (e,) = _edges(_rows(), "resolve_deep.py::uses_local", "helper")
+    assert e["resolution"] == "local"
+    assert e["callee"] == "resolve_deep.py::uses_local.helper"
+    assert e["confidence"] == "high"
+
+
+def test_function_alias_to_imported_symbol():
+    """`fn = models.Widget ; fn()` — l'alias est suivi jusqu'à la cible réelle (classe importée)."""
+    (e,) = _edges(_rows(), "resolve_deep.py::uses_alias", "fn")
+    assert e["resolution"] == "local"
+    assert e["callee"] == "pkg/models.py::Widget"
+    assert e["kind"] == "ctor"
+
+
+def test_function_alias_to_local_function():
+    """`g = inner ; g()` — alias vers une fonction locale → cible imbriquée pointée."""
+    (e,) = _edges(_rows(), "resolve_deep.py::uses_alias_local", "g")
+    assert e["resolution"] == "local"
+    assert e["callee"] == "resolve_deep.py::uses_alias_local.inner"
+
+
+def test_type_inference_from_constructor():
+    """`w = models.Widget() ; w.paint()` — méthode résolue par le type inféré (PAS heuristic)."""
+    (e,) = _edges(_rows(), "resolve_deep.py::type_from_ctor", "paint")
+    assert e["resolution"] == "local"
+    assert e["callee"] == "pkg/models.py::Widget.paint"
+
+
+def test_type_inference_from_annotation():
+    """`def f(w: models.Widget): w.paint()` — le type déclaré résout la méthode."""
+    (e,) = _edges(_rows(), "resolve_deep.py::type_from_annotation", "paint")
+    assert e["resolution"] == "local"
+    assert e["callee"] == "pkg/models.py::Widget.paint"
+
+
+def test_reassignment_poisons_type_inference():
+    """`x = Widget() ; x = something() ; x.paint()` — nom réaffecté → binding empoisonné : on NE devine
+    plus par type (retombée honnête sur l'heuristique d'owner unique, jamais une arête `local` inventée)."""
+    (e,) = _edges(_rows(), "resolve_deep.py::reassigned_is_conservative", "paint")
+    assert e["resolution"] == "heuristic"  # PAS "local" : la réaffectation a désarmé l'inférence
+    assert e["callee"] == "pkg/models.py::Widget.paint"
+
+
 def test_generate_writes_index_and_manifest(tmp_path: Path):
     out = tmp_path / ".codemap"
     symmod.build(CS, out, engines=["python"])  # calls.generate lit symbols.jsonl

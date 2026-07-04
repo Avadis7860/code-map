@@ -44,6 +44,23 @@ def test_double_build_byte_identical(tmp_path: Path):
     assert res["_reused_files"] > 0 and res["_parsed_files"] == 0  # 2e build : tout réutilisé
 
 
+def test_schema_bump_invalidates_hash_reuse(tmp_path: Path):
+    """Régression : un upgrade de schéma (extraction plus profonde à contenu de fichier INCHANGÉ) doit
+    forcer la ré-extraction. Sans `schema_version` dans la signature, les symboles restaient PÉRIMÉS."""
+    import json
+
+    root = _seed(tmp_path)
+    idx = root / ".codemap"
+    symbols.build(root, idx, engines=["auto"])
+    man_path = idx / "symbols.manifest.json"
+    m = json.loads(man_path.read_text(encoding="utf-8"))
+    m["schema_version"] = "0.0.0-old"  # simule un index bâti par une version antérieure de code-map
+    man_path.write_text(json.dumps(m), encoding="utf-8")
+
+    res = symbols.build(root, idx, engines=["auto"])  # même contenu, schéma différent
+    assert res["_reused_files"] == 0 and res["_parsed_files"] > 0  # invalidé → tout re-parsé
+
+
 def test_tokenize_accents_and_camel():
     assert tokenize_has("résoudreCamelCase", ["resoudre", "camel", "case"])
     assert "the" not in symbols.tokenize("the widget")  # stopword retiré

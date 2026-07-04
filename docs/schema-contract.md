@@ -29,12 +29,14 @@ classes **imbriquées** (closures incluses, `scope` = qualname pointé), **champ
 ignore simplement `decorators` et les nouveaux `kind`.
 
 Accompagné de `symbols.manifest.json` : `{schema_version, engines, available, langs, file_count,
-symbol_count, file_hashes: {rel: sha}}`. `schema_version` (**1.1.0**, présent aussi dans les manifests
+symbol_count, file_hashes: {rel: sha}}`. `schema_version` (**1.2.0**, présent aussi dans les manifests
 `scripts`/`calls`/`code-map`) permet à un consommateur de négocier le contrat. `file_hashes` pilote le build **incrémental** (fichier inchangé → symboles
 réutilisés). **Pas de `project_root` absolu** (R4) : ce serait le seul champ non déterministe cross-OS ;
-le manifest reste byte-identique WSL/Debian/macOS. `engines`+`available` = signature de dispo des moteurs :
-si elle change entre deux builds (ex. tree-sitter installé entre-temps), la réutilisation par hash est
-invalidée (re-parse forcé) — sinon un `.ts` hashé à 0 symbole resterait vide.
+le manifest reste byte-identique WSL/Debian/macOS. `schema_version`+`engines`+`available` = signature de
+réutilisation : si l'un change entre deux builds (tree-sitter installé entre-temps, **ou upgrade
+d'extraction P1/P3 qui bumpe le schéma**), la réutilisation par hash est invalidée (re-parse forcé) — sinon
+un `.ts` hashé à 0 symbole resterait vide, **ou un `.py` au contenu inchangé garderait des symboles PÉRIMÉS
+(superficiels) après upgrade de code-map**.
 
 ## `scripts.jsonl` — 1 ligne par fichier (graphe d'imports + cycle de vie), **multi-langage**
 
@@ -98,6 +100,12 @@ visuel du cockpit. Une ligne = un `ast.Call` d'un corps de fonction du périmèt
   graphe d'imports, `baz` cherché module-scope là. **C'est ce qui tranche les collisions de noms**
   (ex. plusieurs fichiers définissent `build`/`generate` : `mod.` désambiguïse). `confidence:"high"`.
 - **`self`** — `self.bar()`/`cls.bar()` résolu vers une méthode de la **classe englobante**. `high`.
+- **`local`** (schema 1.2, P3) — résolu par une liaison **LOCALE** au corps appelant, `confidence:"high"` :
+  (a) appel d'une **fonction locale/closure** (`def helper(): …` puis `helper()` — désormais un symbole
+  grâce à l'extraction récursive P1) → callee = qualname pointé `file::caller.helper` ; (b) **alias de
+  fonction** suivi (`fn = g ; fn()` → cible réelle de `g`) ; (c) **méthode via type local inféré**
+  (`w = Widget()` ou paramètre annoté `w: Widget`, puis `w.paint()` → `Widget.paint`, sans quitter l'AST).
+  Borné : un nom **réaffecté** est *empoisonné* (retombée sur `heuristic`/omis) — jamais d'arête devinée.
 - **`heuristic`** — nom nu résolu vers un unique symbole module-scope **ailleurs** dans le projet
   (ré-export/wildcard) : arête proposée en `confidence:"low"`.
 - **`indirect`** — non résolvable statiquement : `callee:null`, `via` renseigne le mécanisme et pointe le

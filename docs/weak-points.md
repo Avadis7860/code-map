@@ -41,7 +41,17 @@ Passe d'amélioration de fond au-delà de la dette de port (étude 2026-07-04). 
   littéraux, calls, entry points) — désormais une fois, cache par hash de contenu.
 - **`schema_version`** dans les manifests (négociation de contrat).
 
-**Restant (P2→P7)** : découverte d'entry points argparse/click/typer · résolution d'appels (closures,
-alias, inférence de type locale) · perf/incrémentalité (walk prunant `node_modules`, incrémental
-scripts+calls) · hygiène config (`--out`, `config.exclude` sur symboles, `.gitignore`) · DX-requête
-(callers transitifs, `where` enrichi) · parité TypeScript (`calls-ts-v1`, barrels).
+**P2 livré** : découverte d'entry points élargie (argparse `add_parser`↔`set_defaults`, click/typer
+`@command`, routes fonctionnelles, `__main__`) — un CLI argparse expose enfin ses flots.
+
+**P3 livré** : profondeur de résolution (`resolution:"local"`, schema 1.2) — fonction locale/closure
+(débloquée par P1), alias de fonction suivi, méthode via type local inféré (ctor/annotation), avec
+empoisonnement sur réaffectation (jamais d'arête devinée). Dogfood : `indirect_ratio` −19 à −30 % sur
+code-map/cockpit/front-map, 0 arête fantôme. **Bug de fond corrigé au passage** : `symbols.build` réutilisait
+les symboles par hash de fichier sans tenir compte de `schema_version` → après un upgrade d'extraction (même
+nom d'engine), les fichiers inchangés gardaient des **symboles périmés superficiels**. La signature de
+réutilisation inclut désormais `schema_version` (régression verrouillée).
+
+**Restant (P4→P7)** : perf/incrémentalité (walk prunant `node_modules`, incrémental scripts+calls) · hygiène
+config (`--out`, `config.exclude` sur symboles, `.gitignore`) · DX-requête (callers transitifs, `where`
+enrichi, `schema_version` négocié côté cockpit) · parité TypeScript (`calls-ts-v1`, barrels).

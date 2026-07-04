@@ -4,6 +4,26 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Ajouté (durcissement P3 — profondeur de résolution d'appels)
+- **`resolution:"local"`** dans `calls.jsonl` (schema **1.2.0**, confiance haute) — trois liaisons locales,
+  bornées et honnêtes, résolvent ce qui l'était statiquement sans quitter l'AST : **fonction locale/closure**
+  (`def helper(): …` puis `helper()` — jusqu'ici **omise en silence**, désormais une arête vers le qualname
+  pointé), **alias de fonction** suivi (`fn = g ; fn()`), et **méthode via type local inféré** (`w = Widget()`
+  ou paramètre annoté `w: Widget`, puis `w.paint()` → `Widget.paint`, lève l'homonymie). Un nom **réaffecté**
+  est *empoisonné* → retombée sur `heuristic`/omis : **jamais d'arête devinée** (le canal d'honnêteté tient).
+- **Dogfood mesuré** (avant→après) : `indirect_ratio` code-map 0.047→**0.033** (−30 %), cockpit 0.231→**0.186**
+  (−19 %), front-map 0.074→**0.057** (−23 %) ; +66/+152/+11 arêtes `local`, **0 fantôme** (chaque callee est
+  un vrai symbole/caller du périmètre).
+
+### Corrigé (P3 — cache de symboles périmé après upgrade d'extraction)
+- **`symbols.build` invalide la réutilisation par hash au bump de `schema_version`** (`symbols.py`). Avant :
+  la signature de réutilisation était `(engines, available)` seulement → une évolution d'extraction (P1
+  récursif) qui bumpe le schéma **sans** changer le nom d'engine (`ast-py-v1`) laissait chaque fichier au
+  contenu inchangé garder ses **symboles superficiels PÉRIMÉS** (closures manquantes) → index silencieusement
+  incomplet après upgrade. Signature désormais `(schema_version, engines, available)`. Découvert au dogfood
+  P3 (une closure `_unwrap_export` traçable côté appels mais absente de `symbols.jsonl`). Régression
+  verrouillée (`test_schema_bump_invalidates_hash_reuse`).
+
 ### Ajouté (durcissement P2 — découverte d'entry points élargie)
 - **`find_entrypoints`** (`graph/calls.py`) reconnaît désormais, au-delà des décorateurs de route et des
   tables de dispatch : **argparse** (`add_parser("verb")`↔`set_defaults(func=…)`, liaison locale ou

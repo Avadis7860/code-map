@@ -137,37 +137,91 @@ def _rhs_via(node: ast.AST) -> str | None:
     return None
 
 
-def _indirect_locals(fn: ast.AST) -> dict[str, str]:
-    """Noms locaux affectés depuis une indirection PUIS appelés → signale le dispatch en DEUX temps
-    (`h = _HANDLERS[cmd]` ; `h(settings, args)`). Ne descend pas dans les scopes imbriqués."""
-    out: dict[str, str] = {}
+class _LocalCtx:
+    """Liaisons LOCALES d'un corps de fonction, pour la résolution bornée (P3). Chaque nom porte AU PLUS
+    une liaison : un nom lié plusieurs fois (réaffecté) est **empoisonné** (retiré de toutes les tables) —
+    on ne devine jamais sur réaffectation, le canal d'honnêteté tient (retombée sur heuristic/omis)."""
+    __slots__ = ("funcs", "aliases", "types", "indirect")
 
+    def __init__(self) -> None:
+        self.funcs: dict[str, str] = {}         # nom -> nom simple d'une fonction définie localement
+        self.aliases: dict[str, ast.expr] = {}  # nom -> expr aliasée (Name/Attribute) — alias de fonction
+        self.types: dict[str, ast.expr] = {}    # nom -> expr de classe (ctor RHS / annotation) — type local
+        self.indirect: dict[str, str] = {}      # nom -> via (dispatch en deux temps, hérité)
+
+
+def _local_ctx(fn: ast.AST) -> _LocalCtx:
+    """Cartographie les liaisons locales d'un corps (sans descendre les scopes imbriqués) :
+    - `def name` directement dans `fn` (même en branche) → fonction locale appelable (`funcs`) ;
+    - `name = <Name|Attribute>` → alias de fonction potentiel (`aliases`, résolu paresseusement) ;
+    - `name = Classe(...)` et paramètre annoté `name: Classe` → type local (`types`, méthode résoluble) ;
+    - `name = <subscript|getattr>` → dispatch en DEUX temps (`indirect`, hérité).
+    Empoisonne tout nom lié plus d'une fois (réaffectation → on ne devine plus)."""
+    ctx = _LocalCtx()
+    counts: dict[str, int] = {}
+
+    def bind(name: str) -> None:
+        counts[name] = counts.get(name, 0) + 1
+
+    # 1) paramètres annotés par une réf de classe → type déclaré (liaison de type).
+    args = getattr(fn, "args", None)
+    if args is not None:
+        for a in (*args.posonlyargs, *args.args, *args.kwonlyargs):
+            if isinstance(a.annotation, (ast.Name, ast.Attribute)):
+                ctx.types[a.arg] = a.annotation
+                bind(a.arg)
+
+    # 2) corps : defs locales, alias, ctor-type, indirection deux-temps (inspecte le nœud, puis descend
+    #    sans franchir les frontières de scope — les liaisons d'une closure lui sont propres).
     def walk(node: ast.AST) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            ctx.funcs[node.name] = node.name         # frontière de scope : recensée, PAS descendue
+            bind(node.name)
+            return
+        if isinstance(node, (ast.Lambda, ast.ClassDef)):
+            return                                   # autres frontières de scope
         if isinstance(node, ast.Assign) and len(node.targets) == 1 \
                 and isinstance(node.targets[0], ast.Name):
-            via = _rhs_via(node.value)
-            if via:
-                out[node.targets[0].id] = via
+            tgt = node.targets[0].id
+            rhs = node.value
+            via = _rhs_via(rhs)
+            if via is not None:
+                ctx.indirect[tgt] = via
+            elif isinstance(rhs, (ast.Name, ast.Attribute)):
+                ctx.aliases[tgt] = rhs               # alias de fonction potentiel (résolu plus tard)
+            elif isinstance(rhs, ast.Call) and isinstance(rhs.func, (ast.Name, ast.Attribute)):
+                ctx.types[tgt] = rhs.func            # w = Widget() → type local potentiel
+            bind(tgt)
         for child in ast.iter_child_nodes(node):
-            if not isinstance(child, _SCOPE_BOUNDARIES):
-                walk(child)
+            walk(child)
 
     for stmt in getattr(fn, "body", []):
         walk(stmt)
-    return out
+
+    for name, n in counts.items():   # empoisonnement : réaffecté → retiré partout
+        if n > 1:
+            ctx.funcs.pop(name, None)
+            ctx.aliases.pop(name, None)
+            ctx.types.pop(name, None)
+            ctx.indirect.pop(name, None)
+    return ctx
 
 
 # ---------- résolution d'un site d'appel → arête ----------
 
+# Profondeur max de suivi d'alias (`a = b ; b = c ; …`) — garde anti-boucle (`a = b ; b = a`).
+_ALIAS_MAX = 4
+
+
 def _resolve(
-    call: ast.Call, file: str, cls: str | None,
+    func: ast.expr, file: str, caller_qual: str, cls: str | None,
     modules: dict[str, str], names: dict[str, tuple[str, str]],
-    stem_to_rels: dict[str, list[str]], lut: _Lut, indirect_locals: dict[str, str],
+    stem_to_rels: dict[str, list[str]], lut: _Lut, ctx: _LocalCtx, depth: int = 0,
 ) -> dict | None:
-    """Résout `call.func` → dict d'arête (sans les champs de position), ou `None` si l'appel est OMIS
-    (stdlib/tiers/builtin/objet externe). Une arête `indirect` (callee null + `via`) est un trou SIGNALÉ,
-    pas une omission."""
-    func = call.func
+    """Résout `func` (l'expression appelée) → dict d'arête (sans les champs de position), ou `None` si
+    l'appel est OMIS (stdlib/tiers/builtin/objet externe). Une arête `indirect` (callee null + `via`) est
+    un trou SIGNALÉ, pas une omission. Résolutions bornées P3 (`resolution:"local"`, confiance haute) :
+    fonction locale (closure), alias de fonction (suivi), méthode via type local inféré (ctor/annotation)."""
 
     def edge(callee: str | None, name: str, resolution: str, confidence: str,
              kind: str = "call", via: str | None = None, candidates: list[str] | None = None) -> dict:
@@ -184,8 +238,16 @@ def _resolve(
     # --- nom nu : foo() ---
     if isinstance(func, ast.Name):
         name = func.id
-        if name in indirect_locals:  # liaison locale depuis une indirection (h = _HANDLERS[c]; h()) — shadow
-            return edge(None, name, "indirect", "low", "indirect", indirect_locals[name])
+        if name in ctx.indirect:  # liaison locale depuis une indirection (h = _HANDLERS[c]; h()) — shadow
+            return edge(None, name, "indirect", "low", "indirect", ctx.indirect[name])
+        if name in ctx.funcs:  # fonction définie localement (closure) → résolue (P1 en a fait un symbole)
+            return edge(f"{file}::{caller_qual}.{ctx.funcs[name]}", name, "local", "high")
+        if name in ctx.aliases and depth < _ALIAS_MAX:  # alias de fonction → on suit la cible
+            tgt = _resolve(ctx.aliases[name], file, caller_qual, cls, modules, names,
+                           stem_to_rels, lut, ctx, depth + 1)
+            if tgt and tgt["callee"]:
+                return edge(tgt["callee"], name, "local", "high", tgt["kind"])
+            # alias non résolvable statiquement → on ne devine pas ; retombée sur la suite
         if name in lut.module_syms.get(file, {}):  # défini module-scope dans CE fichier
             kind = "ctor" if lut.module_syms[file][name] == "class" else "call"
             return edge(f"{file}::{name}", name, "direct", "high", kind)
@@ -231,6 +293,16 @@ def _resolve(
                     return edge(None, attr, "indirect", "low", "indirect",
                                 "ambiguous-module-attr", [f"{f}::{attr}" for f in cands])
                 return None  # module du périmètre mais attr non indexé (variable de module) → omis
+            if b in ctx.types and depth == 0:  # inférence de type locale bornée (site d'appel réel seul) :
+                # b : Classe → méthode résolue par le type. Bornée à depth 0 : résoudre la réf de classe
+                # ne ré-entre jamais dans l'inférence (anti-boucle sur types mutuellement référencés).
+                t = _resolve_type(ctx.types[b], file, caller_qual, cls, modules, names,
+                                  stem_to_rels, lut, ctx)
+                if t is not None:
+                    tfile, tname = t
+                    if attr in lut.class_methods.get(tfile, {}).get(tname, set()):
+                        return edge(f"{tfile}::{tname}.{attr}", attr, "local", "high")
+                    # méthode absente du type connu (héritée/externe) → retombée sur l'heuristique
             # base = variable locale (instance) : type inconnu (hors périmètre AST-only). Si le nom de
             # méthode a un PROPRIÉTAIRE UNIQUE dans le projet → arête proposée (heuristic/low) ; sinon
             # trou signalé avec les candidats. Nom absent des méthodes projet → objet externe → omis.
@@ -258,6 +330,22 @@ def _resolve(
         return edge(None, _sub_name(func), "indirect", "low", "indirect", _dispatch_via(func))
     if isinstance(func, ast.Call):  # getattr(x, n)() / factory()()
         return edge(None, "<dynamic>", "indirect", "low", "indirect", _call_via(func, None))
+    return None
+
+
+def _resolve_type(
+    expr: ast.expr, file: str, caller_qual: str, cls: str | None,
+    modules: dict[str, str], names: dict[str, tuple[str, str]],
+    stem_to_rels: dict[str, list[str]], lut: _Lut, ctx: _LocalCtx,
+) -> tuple[str, str] | None:
+    """Résout une réf de classe (RHS de ctor `Widget()` ou annotation `w: Widget`) → `(fichier, classe)`
+    si c'est une classe DU périmètre, sinon `None`. Réutilise le résolveur (`kind == "ctor"` = classe).
+    Résolu à `depth=1` : la réf de classe ne peut pas re-déclencher l'inférence de type (anti-boucle)."""
+    e = _resolve(expr, file, caller_qual, cls, modules, names, stem_to_rels, lut, ctx, depth=1)
+    if e and e["callee"] and e["kind"] == "ctor":
+        tfile, _, qual = e["callee"].partition("::")
+        if "." not in qual:  # classe module-scope (pas une méthode)
+            return tfile, qual
     return None
 
 
@@ -508,11 +596,12 @@ def build(root: Path, config: Config, symbols: list[dict]) -> list[dict]:
             continue  # best-effort, comme les autres moteurs
         modules, names = _import_tables(tree, stems)
         for qualname, cls, fn in _caller_bodies(tree):
-            indirect_locals = _indirect_locals(fn)
+            ctx = _local_ctx(fn)
             sites = _collect_calls(fn)
             sites.sort(key=lambda s: (s[0], s[1]))
             for order, (line, _col, call, branch) in enumerate(sites):
-                resolved = _resolve(call, rel, cls, modules, names, stem_to_rels, lut, indirect_locals)
+                resolved = _resolve(call.func, rel, qualname, cls, modules, names,
+                                    stem_to_rels, lut, ctx)
                 if resolved is None:
                     continue  # appel omis (stdlib/tiers/builtin)
                 rows.append({

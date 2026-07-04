@@ -14,4 +14,6 @@ __version__ = "0.1.0"
 # Exposée dans chaque manifest (`schema_version`) pour qu'un consommateur négocie (cf. docs/schema-contract).
 # 1.1.0 : ajout des symboles imbriqués (closures/classes), champs de classe (`kind:"field"`), décorateurs,
 # type aliases Python (`kind:"type"`), marqueur async — tous additifs.
-SCHEMA_VERSION = "1.1.0"
+# 1.2.0 : ajout de la valeur `resolution:"local"` dans `calls.jsonl` (P3 — fonction locale/closure, alias
+# de fonction suivi, méthode via type local inféré) ; un consommateur 1.1 la traite comme une arête résolue.
+SCHEMA_VERSION = "1.2.0"
