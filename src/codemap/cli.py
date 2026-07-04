@@ -19,11 +19,24 @@ import argparse
 import json
 from pathlib import Path
 
-from codemap import __version__
+from codemap import SCHEMA_VERSION, __version__
 from codemap.config import Config
 from codemap.core import roots
 
 INDEX_DIRNAME = ".codemap"  # emplacement des index sous la racine du repo (correctif #7)
+
+
+class _SchemaVersionAction(argparse.Action):
+    """`--schema-version` : imprime la version du CONTRAT (jsonl+manifests) et sort — comme `--version`
+    mais pour la négociation inter-repos (P6). Un consommateur (cockpit) l'interroge SANS index bâti pour
+    câbler sa clé de cache / vérifier la compat, avant tout `build`."""
+
+    def __init__(self, option_strings, dest, **kw):  # noqa: ANN001
+        super().__init__(option_strings, dest, nargs=0, **kw)
+
+    def __call__(self, parser, namespace, values, option_string=None):  # noqa: ANN001
+        print(SCHEMA_VERSION)
+        parser.exit()
 
 
 def _resolve(root_opt: str | None, out_opt: str | None = None) -> tuple[Path, Path, Config]:
@@ -39,7 +52,14 @@ def _resolve(root_opt: str | None, out_opt: str | None = None) -> tuple[Path, Pa
 
 
 def _emit(data: dict) -> int:
-    print(json.dumps(data, ensure_ascii=False, indent=2))
+    """Émet le payload JSON sous **enveloppe uniforme** (P6, contrat inter-repos) : tout verbe de lecture
+    porte `ok` (bool) et `schema_version`. `ok` défaut `True` ; un payload qui pose déjà `ok:false`
+    (échec logique : entrée introuvable, index absent) l'emporte. `schema_version` vient TOUJOURS de la
+    constante (négociation consommateur). **Code de retour** : les verbes JSON sortent **rc 0** — le succès
+    logique se lit dans le corps (`ok`), pas dans rc (convention documentée dans schema-contract.md ; c'est
+    déjà ce que fait le consommateur cockpit, qui parse le JSON quel que soit rc)."""
+    payload = {"ok": True, **data, "schema_version": SCHEMA_VERSION}
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -68,7 +88,8 @@ def _cmd_map(a: argparse.Namespace) -> int:
     root, index_dir, cfg = _resolve(a.root, a.out)
     res = render.build_repo_map(root, index_dir=index_dir, engine=cfg.engines,
                                 include=a.include or cfg.include,
-                                max_files=a.max_files, max_per_file=a.max_per_file)
+                                max_files=a.max_files, max_per_file=a.max_per_file,
+                                max_tokens=a.max_tokens)
     if res.get("rendered") is None:
         print("(aucun symbole indexé — repo vide, langage non couvert, ou extracteur absent)")
         return 0
@@ -79,13 +100,22 @@ def _cmd_map(a: argparse.Namespace) -> int:
 def _cmd_where(a: argparse.Namespace) -> int:
     from codemap import query
     _, index_dir, _ = _resolve(a.root, a.out)
-    return _emit(query.where(index_dir, a.intent, kind=a.kind, top_k=a.top_k))
+    return _emit(query.where(index_dir, a.intent, kind=a.kind, top_k=a.top_k, offset=a.offset))
 
 
 def _cmd_callers(a: argparse.Namespace) -> int:
-    from codemap import query
     _, index_dir, _ = _resolve(a.root, a.out)
+    if a.transitive:  # maille SYMBOLE (graphe d'exécution calls.jsonl), pas le graphe d'imports
+        from codemap import flow
+        return _emit(flow.transitive_callers(index_dir, a.target, max_depth=a.depth))
+    from codemap import query
     return _emit(query.callers(index_dir, a.target))
+
+
+def _cmd_paths(a: argparse.Namespace) -> int:
+    from codemap import flow
+    _, index_dir, _ = _resolve(a.root, a.out)
+    return _emit(flow.paths(index_dir, a.source, a.target, max_depth=a.depth))
 
 
 def _cmd_imports(a: argparse.Namespace) -> int:
@@ -123,6 +153,8 @@ def _cmd_subsystem(a: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="codemap", description="carte de code déterministe multi-langage")
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    ap.add_argument("--schema-version", action=_SchemaVersionAction,
+                    help="imprime la version du contrat de schéma (négociation consommateur) et sort")
     # `--root` partagé par TOUTES les sous-commandes (parent parser) → `codemap build --root .` marche
     # (forme naturelle), pas seulement `codemap --root . build`.
     common = argparse.ArgumentParser(add_help=False)
@@ -140,6 +172,9 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--include", nargs="*")
     m.add_argument("--max-files", type=int, default=60)
     m.add_argument("--max-per-file", type=int, default=14)
+    m.add_argument("--max-tokens", type=int, default=None,
+                   help="budget de tokens (~chars/4) : borne la carte pour l'injection prompt (troncature "
+                        "signalée). Prime sur --max-files quand il mord plus tôt.")
     m.set_defaults(func=_cmd_map)
 
     # `needs_index=True` marque les verbes de LECTURE : ils requièrent un index déjà bâti. `main()` les
@@ -148,11 +183,23 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("intent")
     w.add_argument("--kind")
     w.add_argument("--top-k", type=int, default=5)
+    w.add_argument("--offset", type=int, default=0, help="décalage de pagination (avec `total` renvoyé, "
+                                                         "fin de la troncature silencieuse)")
     w.set_defaults(func=_cmd_where, needs_index=True)
 
     c = sub.add_parser("callers", parents=[common], help="qui appelle / importe une cible")
     c.add_argument("target")
+    c.add_argument("--transitive", action="store_true",
+                   help="callers TRANSITIFS au niveau symbole (graphe d'appels calls.jsonl) au lieu du "
+                        "graphe d'imports fichier — analyse d'impact « qui atteint cette fonction »")
+    c.add_argument("--depth", type=int, default=6, help="profondeur max du parcours transitif (défaut : 6)")
     c.set_defaults(func=_cmd_callers, needs_index=True)
+
+    pa = sub.add_parser("paths", parents=[common], help="chemin d'appel le plus court A→B (graphe d'appels)")
+    pa.add_argument("source", help="symbole de départ (nom, `file::qualname`, ou suffixe de fichier)")
+    pa.add_argument("target", help="symbole d'arrivée")
+    pa.add_argument("--depth", type=int, default=6, help="profondeur max du BFS (défaut : 6)")
+    pa.set_defaults(func=_cmd_paths, needs_index=True)
 
     i = sub.add_parser("imports", parents=[common], help="ce qu'une cible importe")
     i.add_argument("target")

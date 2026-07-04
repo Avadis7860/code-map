@@ -4,6 +4,39 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Ajouté (durcissement P6 — surface de requête & contrat inter-repos)
+- **Enveloppe de sortie uniforme** : tout verbe JSON porte désormais `ok` (bool) + `schema_version`
+  (centralisé dans `cli._emit`). Le succès est `ok:true` ; un échec **logique** (entrée introuvable, index
+  absent, sous-système inconnu) est `ok:false`+`reason` — plus de clés d'erreur ad-hoc (`error` de
+  `subsystem` remplacé par `ok:false`/`reason`). **Convention de code de retour** : les verbes JSON sortent
+  **rc 0** ; le succès logique se lit dans `ok` (documenté dans `schema-contract.md`). C'est déjà le contrat
+  de fait du consommateur cockpit (il parse le JSON quel que soit rc).
+- **Flag `--schema-version`** : `codemap --schema-version` imprime la version du contrat et sort, **sans
+  index** — un consommateur l'interroge avant tout `build` pour câbler sa clé de cache / vérifier la compat.
+- **`callers --transitive`** : callers **transitifs au niveau symbole** (graphe d'appels `calls.jsonl`) au
+  lieu du graphe d'imports fichier — analyse d'impact « qui atteint cette fonction » (remontée BFS bornée,
+  ne traverse que les arêtes résolues : une `indirect` sans cible n'ouvre pas de remontée).
+- **Verbe `paths A B`** : chemin d'appel **le plus court** `A → B` sur le graphe d'exécution (BFS borné,
+  voisins triés → déterministe). `ok:false` explicite si aucun chemin (ou symbole introuvable).
+- **`where` : `total` + `--offset`** (pagination) → fin de la **troncature silencieuse** : l'appelant sait
+  combien de symboles matchent au-delà de la fenêtre `top_k` et peut paginer.
+- **`map --max-tokens N`** : budget de tokens (~chars/4) — la carte est injectée dans un prompt worker
+  (contexte fini) → borne **honnête** en tokens plutôt que par le seul proxy `--max-files` ; troncature
+  signalée (`budget N tokens`), jamais silencieuse.
+- **Consommateur cockpit mis à jour** (`cockpit/src/cockpit/codemap/`) : clé de cache d'index enrichie de
+  `schema_version` (bump de schéma → rebuild auto, plus de vidage manuel) et **découplage du nom de fichier
+  interne** de code-map (marqueur de cache propre au cockpit, plus de peek sur `.codemap/calls.manifest.json`).
+
+### Écarté (durcissement P6 — sobriété, sur mesure)
+- **Enrichissement de `where` (IDF, fuzzy, haystack corps/docstring complète) : différé.** Sonde de rappel
+  sur le corpus réel (8 reformulations multi-mots) → **aucune ne tombe à zéro** (min 2 hits, la plupart 5/5) :
+  le scoring couverture+bonus-nom absorbe déjà les reformulations. Pas de douleur de rappel mesurée → pas
+  d'IDF/fuzzy spéculatif ni d'indexation de corps (bloat d'index + risque de non-déterminisme non justifiés).
+  `total`+pagination (le vrai trou : troncature muette) livrés à la place. Reste un item futur si un corpus
+  fait apparaître un rappel-zéro réel.
+- **Verbe `surface <file>` : écarté** — `map --include <file>` rend déjà la surface publique d'un fichier ;
+  une variante JSON dédiée serait redondante.
+
 ### Corrigé (durcissement P5 — hygiène config & correctness)
 - **`config.exclude` désormais appliqué à `symbols.build`** (`symbols.py`). Avant : le graphe d'imports
   (`graph/build`) excluait un dossier via `config.exclude`, mais `symbols.build` l'**ignorait** → les

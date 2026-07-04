@@ -16,6 +16,7 @@ from codemap import symbols
 from codemap.engines import resolve_engines
 
 _SIG_MAX = 60
+_CHARS_PER_TOKEN = 4  # heuristique portable (pas de tokenizer embarqué) : ~4 chars ≈ 1 token pour du code
 
 
 def _short_sig(sym: dict) -> str:
@@ -25,9 +26,14 @@ def _short_sig(sym: dict) -> str:
 
 
 def render_map(symbols_rows: list[dict], *, engine_label: str = "",
-               max_files: int = 60, max_per_file: int = 14) -> str:
+               max_files: int = 60, max_per_file: int = 14, max_tokens: int | None = None) -> str:
     """Carte markdown bornée depuis une liste de symboles. Surface publique = noms sans `_` initial ;
-    méthodes repliées sous leur classe (`Cls{m1, m2}`). Troncatures signalées."""
+    méthodes repliées sous leur classe (`Cls{m1, m2}`). Troncatures signalées.
+
+    `max_tokens` (P6) : la carte est injectée dans un prompt worker (contexte fini) → borne HONNÊTE en
+    tokens (~chars/4) plutôt que par le seul proxy `max_files`. Quand le budget mord avant `max_files`, on
+    arrête d'ajouter des fichiers et on signale la troncature (jamais de coupe silencieuse)."""
+    char_budget = max_tokens * _CHARS_PER_TOKEN if max_tokens else None
     public = [s for s in symbols_rows if not s["name"].startswith("_")]
     by_file: dict[str, list[dict]] = defaultdict(list)
     for s in public:
@@ -48,13 +54,14 @@ def render_map(symbols_rows: list[dict], *, engine_label: str = "",
     lines: list[str] = [header]
     rendered_files = 0
     truncated_files = 0
+    used_chars = len(header)
     for d in sorted(by_dir):
         dir_label = "(racine)" if d == "." else f"{d}/"
         header_idx = len(lines)
         lines.append(f"\n**{dir_label}**")
         rendered_here = 0
         for f in sorted(by_dir[d]):
-            if rendered_files >= max_files:
+            if rendered_files >= max_files or (char_budget is not None and used_chars >= char_budget):
                 truncated_files += 1
                 continue
             syms = by_file[f]
@@ -80,19 +87,23 @@ def render_map(symbols_rows: list[dict], *, engine_label: str = "",
             shown, extra = parts[:max_per_file], max(0, len(parts) - max_per_file)
             suffix = f" … +{extra}" if extra else ""
             name = Path(f).name
-            lines.append(f"- `{name}` — {' · '.join(shown)}{suffix}" if shown else f"- `{name}`")
+            line = f"- `{name}` — {' · '.join(shown)}{suffix}" if shown else f"- `{name}`"
+            lines.append(line)
+            used_chars += len(line) + (len(lines[header_idx]) if rendered_here == 0 else 0)
             rendered_files += 1
             rendered_here += 1
         if rendered_here == 0:
             lines.pop(header_idx)  # répertoire entièrement tronqué → pas d'en-tête vide
     if truncated_files:
-        lines.append(f"\n_(+{truncated_files} fichiers non listés — carte tronquée à {max_files})_")
+        bound = (f"budget {max_tokens} tokens"
+                 if char_budget is not None and used_chars >= char_budget else f"{max_files} fichiers")
+        lines.append(f"\n_(+{truncated_files} fichiers non listés — carte tronquée à {bound})_")
     return "\n".join(lines)
 
 
 def build_repo_map(root: Path, *, index_dir: Path | None = None, engine: str = "auto",
                    include: list[str] | None = None, max_files: int = 60,
-                   max_per_file: int = 14) -> dict:
+                   max_per_file: int = 14, max_tokens: int | None = None) -> dict:
     """Construit + rend la carte d'un repo. `index_dir` défaut = `<root>/.codemap`.
     `rendered=None` si 0 symbole (rien à injecter)."""
     root = Path(root).resolve()
@@ -102,7 +113,7 @@ def build_repo_map(root: Path, *, index_dir: Path | None = None, engine: str = "
     rows = symbols.load_symbols(index_dir)
     files = {s["file"] for s in rows}
     rendered = (render_map(rows, engine_label="+".join(engines),
-                           max_files=max_files, max_per_file=max_per_file)
+                           max_files=max_files, max_per_file=max_per_file, max_tokens=max_tokens)
                 if rows else None)
     return {"engines": engines, "symbol_count": len(rows),
             "file_count": len(files), "rendered": rendered}

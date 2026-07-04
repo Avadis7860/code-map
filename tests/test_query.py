@@ -48,4 +48,5 @@ def test_subsystems_and_detail(idx: Path):
 
 def test_unknown_subsystem_errors(idx: Path):
     res = query.subsystem(idx, "zzz")
-    assert "error" in res and "a" in res["available"]
+    # enveloppe uniforme P6 : échec logique = `ok:false`+`reason` (plus `error`)
+    assert res["ok"] is False and "a" in res["available"]

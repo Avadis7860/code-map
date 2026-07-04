@@ -42,7 +42,7 @@ def subsystem(index_dir: Path, name: str, *, with_symbols: bool = False) -> dict
     rows = _load_map(index_dir)
     rec = next((r for r in rows if r["subsystem"] == name), None)
     if rec is None:
-        return {"error": f"sous-système inconnu : {name}",
+        return {"ok": False, "reason": f"sous-système inconnu : {name}",
                 "available": sorted(r["subsystem"] for r in rows), "engine": ENGINE}
     out: dict[str, Any] = {"subsystem": rec, "engine": ENGINE}
     if with_symbols:
@@ -52,8 +52,9 @@ def subsystem(index_dir: Path, name: str, *, with_symbols: bool = False) -> dict
     return out
 
 
-def where(index_dir: Path, intent: str, *, kind: str | None = None, top_k: int = 5) -> dict:
-    return query_symbols(index_dir, intent, kind=kind, top_k=top_k)
+def where(index_dir: Path, intent: str, *, kind: str | None = None, top_k: int = 5,
+          offset: int = 0) -> dict:
+    return query_symbols(index_dir, intent, kind=kind, top_k=top_k, offset=offset)
 
 
 def _resolve_files(target: str, scripts: list[dict], index_dir: Path) -> list[str]:

@@ -71,5 +71,14 @@ faisait rien) ; code-map n'appelle jamais git. (4) **`.gitignore` écarté sur l
 ignoré indexé à tort sur les 3 corpus (les skip-dirs par défaut suffisent) → pas de parseur spéculatif.
 Verrous : `test_config_hygiene.py`.
 
-**Restant (P6→P7)** : DX-requête (callers transitifs, `where` enrichi, `schema_version` négocié côté
-cockpit) · parité TypeScript (`calls-ts-v1`, barrels).
+**P6 livré** : surface de requête & contrat inter-repos. (1) **Enveloppe uniforme** (`ok`+`schema_version`
+sur tout verbe, centralisée dans `_emit`) + **convention rc** (JSON → rc 0, `ok` dans le corps) + flag
+**`--schema-version`** (négociation sans index). (2) **`callers --transitive`** (maille symbole, `calls.jsonl`)
+et **`paths A B`** (chemin d'appel le plus court) — ne traversent que les arêtes résolues (canal d'honnêteté).
+(3) **`where` `total`+`--offset`** (fin de la troncature muette). (4) **`map --max-tokens`** (budget prompt,
+troncature signalée). (5) **Consommateur cockpit** : `schema_version` dans la clé de cache (bump → rebuild
+auto) + **découplage du nom de fichier interne** de code-map. **Écarté sur mesure** : IDF/fuzzy/haystack-corps
+de `where` (sonde de rappel → 0 reformulation à zéro sur le corpus) ; verbe `surface` (redondant avec
+`map --include`). Verrous : `test_p6_query_contract.py` (code-map) + `test_codemap.py` (cockpit).
+
+**Restant (P7)** : parité TypeScript (`calls-ts-v1`, barrels, entry points TS, `tsconfig extends`).

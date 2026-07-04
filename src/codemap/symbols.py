@@ -189,8 +189,12 @@ def _score(intent_tokens: list[str], sym: Row) -> float:
 
 
 def query_symbols(index_dir: Path, intent: str, *, kind: str | None = None,
-                  paths: list[str] | None = None, top_k: int = 5) -> dict:
-    """« Où est X » : ranking lexical borné. Renvoie {results, engine}."""
+                  paths: list[str] | None = None, top_k: int = 5, offset: int = 0) -> dict:
+    """« Où est X » : ranking lexical borné. Renvoie {results, total, offset, engine}.
+
+    `total` (nombre de symboles au score > 0) + `offset` (P6) mettent fin à la **troncature silencieuse** :
+    l'appelant sait combien de matches existent au-delà de la fenêtre `[offset, offset+top_k[` et peut
+    paginer, au lieu de croire que `top_k` = tout ce qui matche."""
     syms = load_symbols(index_dir)
     if kind:
         syms = [s for s in syms if s["kind"] == kind]
@@ -200,5 +204,7 @@ def query_symbols(index_dir: Path, intent: str, *, kind: str | None = None,
     scored = [(s, _score(toks, s)) for s in syms]
     scored = [(s, sc) for s, sc in scored if sc > 0]
     scored.sort(key=lambda x: (-x[1], x[0]["file"], x[0]["line"]))
-    results = [{**{k: s[k] for k in COLUMNS}, "score": sc} for s, sc in scored[:top_k]]
-    return {"results": results, "engine": "ast-py-v1"}
+    offset = max(0, offset)
+    window = scored[offset:offset + top_k]
+    results = [{**{k: s[k] for k in COLUMNS}, "score": sc} for s, sc in window]
+    return {"results": results, "total": len(scored), "offset": offset, "engine": "ast-py-v1"}

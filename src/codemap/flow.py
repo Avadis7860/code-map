@@ -92,6 +92,120 @@ def flow(index_dir: Path, entry: str, *, max_depth: int = MAX_DEPTH_DEFAULT) -> 
     }
 
 
+# ---------- maille symbole : callers transitifs & chemins A→B (P6) ----------
+
+def _adjacency(edges: list[dict]) -> tuple[set[str], dict[str, set[str]], dict[str, set[str]]]:
+    """(univers des symboles, arêtes avant caller→callee, arêtes inverses callee→caller) sur les seules
+    arêtes RÉSOLUES (callee non nul) — les arêtes `indirect` (cible inconnue) n'ont pas d'id de callee et
+    ne peuvent donc être traversées ni remontées (canal d'honnêteté : on ne devine pas une cible)."""
+    universe: set[str] = set()
+    fwd: dict[str, set[str]] = defaultdict(set)
+    rev: dict[str, set[str]] = defaultdict(set)
+    for e in edges:
+        universe.add(e["caller"])
+        callee = e["callee"]
+        if callee:
+            universe.add(callee)
+            fwd[e["caller"]].add(callee)
+            rev[callee].add(e["caller"])
+    return universe, fwd, rev
+
+
+def _resolve_symbols(universe: set[str], target: str) -> list[str]:
+    """Résout `target` (id complet `file::qualname`, nom de symbole nu, ou suffixe de fichier) en la liste
+    triée des ids présents dans le graphe. Même tolérance de suffixe que `query._resolve_files`."""
+    if target in universe:
+        return [target]
+    by_qual = sorted(s for s in universe if s.endswith(f"::{target}"))
+    if by_qual:
+        return by_qual
+    return sorted(s for s in universe if s.split("::", 1)[0].endswith(target))
+
+
+def _node(sid: str) -> dict:
+    file, _, label = sid.partition("::")
+    return {"id": sid, "label": label or file, "file": file}
+
+
+def transitive_callers(index_dir: Path, target: str, *, max_depth: int = MAX_DEPTH_DEFAULT) -> dict:
+    """Callers TRANSITIFS d'un symbole (analyse d'impact « qui atteint cette fonction ») : remontée en
+    largeur du graphe d'appels depuis `target`, bornée en profondeur. Renvoie {ok, target, resolved,
+    callers:[{id,label,file,depth}], stats}. `depth` = distance minimale au symbole cible."""
+    edges, manifest = _load(index_dir)
+    engine = manifest.get("engine")
+    if not edges:
+        return {"ok": False, "reason": "index d'appels absent — lance `codemap build`", "engine": engine}
+    universe, _fwd, rev = _adjacency(edges)
+    roots = _resolve_symbols(universe, target)
+    if not roots:
+        return {"ok": False, "reason": f"symbole introuvable dans le graphe d'appels : {target!r} "
+                "(voir `codemap where`/`flow --list`)", "engine": engine}
+    depth: dict[str, int] = dict.fromkeys(roots, 0)
+    queue: deque[tuple[str, int]] = deque((r, 0) for r in roots)
+    while queue:
+        node, d = queue.popleft()
+        if d >= max_depth:
+            continue
+        for caller in sorted(rev.get(node, ())):
+            if caller not in depth:
+                depth[caller] = d + 1
+                queue.append((caller, d + 1))
+    root_set = set(roots)
+    callers = sorted(
+        ({**_node(s), "depth": dep} for s, dep in depth.items() if s not in root_set),
+        key=lambda r: (r["depth"], r["id"]),
+    )
+    return {"ok": True, "target": target, "resolved": sorted(roots), "graph": "calls",
+            "callers": callers, "stats": {"count": len(callers), "max_depth": max_depth},
+            "engine": engine}
+
+
+def paths(index_dir: Path, source: str, target: str, *, max_depth: int = MAX_DEPTH_DEFAULT) -> dict:
+    """Chemin d'appel le plus court `source → target` sur le graphe d'exécution (BFS borné, voisins triés →
+    déterministe). Renvoie {ok, from, to, path:[{id,label,file}], stats} ou {ok:false, reason}. Ne traverse
+    que des arêtes résolues (les `indirect` sont des feuilles sans cible — un chemin ne peut passer par un
+    trou signalé)."""
+    edges, manifest = _load(index_dir)
+    engine = manifest.get("engine")
+    if not edges:
+        return {"ok": False, "reason": "index d'appels absent — lance `codemap build`", "engine": engine}
+    universe, fwd, _rev = _adjacency(edges)
+    srcs, dsts = _resolve_symbols(universe, source), _resolve_symbols(universe, target)
+    if not srcs or not dsts:
+        missing = source if not srcs else target
+        return {"ok": False, "reason": f"symbole introuvable dans le graphe d'appels : {missing!r}",
+                "engine": engine}
+    dstset = set(dsts)
+    parent: dict[str, str | None] = {s: None for s in sorted(srcs)}
+    goal = next((s for s in sorted(srcs) if s in dstset), None)  # source déjà une cible → chemin trivial
+    queue: deque[tuple[str, int]] = deque((s, 0) for s in sorted(srcs))
+    while queue and goal is None:
+        node, d = queue.popleft()
+        if d >= max_depth:
+            continue
+        for nb in sorted(fwd.get(node, ())):
+            if nb not in parent:
+                parent[nb] = node
+                if nb in dstset:
+                    goal = nb
+                    break
+                queue.append((nb, d + 1))
+        if goal is not None:
+            break
+    if goal is None:
+        return {"ok": False, "reason": f"aucun chemin d'appel {source!r} → {target!r} (≤ {max_depth} sauts)",
+                "from": sorted(srcs), "to": sorted(dsts), "engine": engine}
+    chain: list[str] = []
+    node2: str | None = goal
+    while node2 is not None:
+        chain.append(node2)
+        node2 = parent[node2]
+    chain.reverse()
+    return {"ok": True, "from": chain[0], "to": goal, "graph": "calls",
+            "path": [_node(s) for s in chain],
+            "stats": {"length": len(chain) - 1, "max_depth": max_depth}, "engine": engine}
+
+
 # ---------- rendu Mermaid (artefact texte collable) ----------
 
 def _mid(node_id: str, ids: dict[str, str]) -> str:

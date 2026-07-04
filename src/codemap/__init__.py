@@ -16,4 +16,9 @@ __version__ = "0.1.0"
 # type aliases Python (`kind:"type"`), marqueur async — tous additifs.
 # 1.2.0 : ajout de la valeur `resolution:"local"` dans `calls.jsonl` (P3 — fonction locale/closure, alias
 # de fonction suivi, méthode via type local inféré) ; un consommateur 1.1 la traite comme une arête résolue.
-SCHEMA_VERSION = "1.2.0"
+# 1.3.0 : P6 — surface de contrat AJOUTÉE (additive) : enveloppe de sortie uniforme (`ok`+`schema_version`
+# sur tout verbe), flag `--schema-version` (négociation), verbes de graphe d'appels `paths`/`callers
+# --transitive`, pagination `where` (`total`+`offset`). Aucun champ de record jsonl retiré/renommé ; un
+# consommateur 1.2 ignore les nouveautés. Le bump rend `--schema-version` signifiant pour la négociation et
+# invalide proprement le cache d'index côté consommateur (clé += schema_version).
+SCHEMA_VERSION = "1.3.0"

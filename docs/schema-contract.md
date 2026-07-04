@@ -5,6 +5,39 @@ On peut faire évoluer un **moteur** d'extraction (`engine`) sans changer le sch
 est un **breaking change** (bump de version + entrée CHANGELOG). Chaque record porte son `engine` pour
 que le consommateur sache quel extracteur l'a produit.
 
+## Enveloppe de sortie, codes de retour & négociation de version (P6)
+
+Chaque **verbe de lecture** (`where`, `callers`, `imports`, `flow`, `paths`, `subsystems`, `subsystem`,
+`map`) émet un objet JSON sous **enveloppe uniforme** :
+
+```json
+{ "ok": true, "schema_version": "1.3.0", "engine": "...", "...": "charge utile du verbe" }
+```
+
+- **`ok`** (bool) : `true` = succès ; `false` = échec **logique** (entrée introuvable/ambiguë, index absent,
+  sous-système inconnu, aucun chemin) — accompagné de **`reason`** (message lisible). Un consommateur teste
+  `ok`, jamais une clé d'erreur ad-hoc.
+- **`schema_version`** : la version du contrat qui a produit ce payload (négociation — cf. ci-dessous).
+- **Code de retour** : les verbes JSON sortent **rc 0**, y compris sur `ok:false`. Le succès **logique** se
+  lit dans le corps (`ok`), pas dans `rc` — un `ok:false` n'est pas un crash. (Seul `flow --format mermaid`,
+  qui n'émet pas de JSON, propage `ok` dans son rc.) Un `rc ≠ 0` signale une **panne** (traceback, argv
+  invalide), pas un résultat vide. Le consommateur cockpit applique déjà cette règle : il parse le stdout
+  JSON quel que soit rc, et ne lève que sur un stdout **illisible**.
+
+**Négociation de version.** `codemap --schema-version` imprime la version du contrat (ici `1.3.0`) et sort,
+**sans index bâti** — un consommateur l'interroge avant tout `build` pour (a) inclure `schema_version` dans
+sa **clé de cache** d'index (un bump ⇒ rebuild, jamais un index périmé servi), et (b) vérifier la
+compatibilité majeure. La même valeur figure dans chaque manifest (`schema_version`) et dans l'enveloppe de
+chaque verbe. Évolution **additive** : incrément mineur quand on AJOUTE un `kind`/champ/valeur ; un
+consommateur d'une version antérieure ignore simplement les nouveautés (jamais de retrait/renommage).
+
+**Verbes de graphe d'appels (maille symbole, `calls.jsonl`).** `callers <sym> --transitive` remonte le
+graphe d'exécution (« qui atteint cette fonction », analyse d'impact) ; `paths <A> <B>` rend le chemin
+d'appel **le plus court** `A → B`. Tous deux ne traversent que des **arêtes résolues** (une `indirect`, sans
+cible, est une feuille signalée : un chemin ne passe pas par un trou d'honnêteté). Sans `--transitive`,
+`callers` reste sur le graphe d'**imports** (maille fichier) — les deux mailles sont distinctes et le
+payload porte `graph:"calls"` vs les champs `files`/`imported_by` du graphe d'imports.
+
 ## `symbols.jsonl` — 1 ligne par symbole (cache local, non versionné)
 
 ```json
@@ -29,7 +62,7 @@ classes **imbriquées** (closures incluses, `scope` = qualname pointé), **champ
 ignore simplement `decorators` et les nouveaux `kind`.
 
 Accompagné de `symbols.manifest.json` : `{schema_version, engines, available, langs, file_count,
-symbol_count, file_hashes: {rel: sha}}`. `schema_version` (**1.2.0**, présent aussi dans les manifests
+symbol_count, file_hashes: {rel: sha}}`. `schema_version` (**1.3.0**, présent aussi dans les manifests
 `scripts`/`calls`/`code-map`) permet à un consommateur de négocier le contrat. `file_hashes` pilote le build **incrémental** (fichier inchangé → symboles
 réutilisés). **Pas de `project_root` absolu** (R4) : ce serait le seul champ non déterministe cross-OS ;
 le manifest reste byte-identique WSL/Debian/macOS. `schema_version`+`engines`+`available` = signature de
