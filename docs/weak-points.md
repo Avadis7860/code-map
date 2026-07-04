@@ -16,9 +16,9 @@ appliquer le correctif de sa ligne.
 | 8 | **Rollup Python-only** : `gen_code_map` n'agrège que des symboles Python ; le graphe d'imports ignore TS. | `gen_code_map.py` | Le rollup consomme `symbols.jsonl` **quel que soit le langage** (py+ts déjà unifiés). Le **graphe** TS reste à écrire → #9. | `rollup.py` |
 | 9 | **Pas de graphe TypeScript** : `imports`/`callers` ET le **graphe d'appels/`flow`** ne marchaient que pour Python. | absent | **RÉSOLU (imports 2026-07-02, appels/flow 2026-07-04 P7)** : `graph/typescript_imports.py` (tree-sitter) résout alias tsconfig `@/*` (+ `extends`), relatif, extensions + barrels `index.*`. **P7** : `graph/typescript_calls.py` (moteur `calls-ts-v1`, même schéma que py) + entry points TS (routes tanstack/react-router, bootstrap `createRoot().render`) → `flow` marche sur le TS. Validé sur cobaye réel `cockpit/web` (11 routes, 109 arêtes résolues). | `graph/typescript_imports.py`, `graph/typescript_calls.py`, `graph/calls.py`, `graph/assemble.py` |
 | 10 | **`--include` à sémantique ambiguë** : mélange `Path.match(glob)` ET `startswith(prefix)`. | `symindex._iter_py`, `tsindex._iter_ts` | Sémantique **unique** documentée (glob POSIX) via un `walk` partagé dans `core/`. | `core/walk.py` |
-| 11 | **Déterminisme cross-OS non garanti** : hash sensible aux CRLF selon `core.autocrlf`. | `core/hashing.py` | Lecture newline-universelle + `.gitattributes eol=lf` → hash stable multi-OS (voir `multi-os.md`). | `core/hashing.py`, `.gitattributes` |
+| 11 | **Déterminisme cross-OS non garanti** : hash sensible aux CRLF selon `core.autocrlf`. | `core/hashing.py` | Lecture newline-universelle + `.gitattributes eol=lf` → hash stable multi-OS (voir `multi-os.md`). **Verrouillé (T)** : `test_transverse_hardening.py` — index CRLF ≡ LF byte-à-byte, aucun `\r` en sortie. | `core/hashing.py`, `.gitattributes`, `tests/test_transverse_hardening.py` |
 | 12 | **Pas de packaging** : invoqué par chemin, pas de version, pas d'entry point. | (tout) | `pyproject.toml` (hatchling, src-layout), `console_scripts = codemap`, extras `[ts]`/`[dev]`, version. | `pyproject.toml` |
-| 13 | **Aucun test packagé** : les tests vivaient dispersés dans le vault. | (tout) | Suite `tests/` avec fixtures py+ts minimales, exécutable par `pytest`. | `tests/` |
+| 13 | **Aucun test packagé** : les tests vivaient dispersés dans le vault. | (tout) | Suite `tests/` avec fixtures py+ts minimales, exécutable par `pytest`. **Passe T** : déterminisme CRLF, contrat CLI (balayage de tous les verbes), non-régression de ranking `where`, volume — `test_transverse_hardening.py`. | `tests/`, `tests/test_transverse_hardening.py` |
 | 14 | **Graphe d'imports aveugle aux imports package pointés** : `local_imports` prenait le **1er** segment (`import a.b.c` → `a`) — correct pour le layout plat `sys.path` du vault, mais `from codemap.symbols import X` restait non résolu une fois le vrai package en place (conséquence directe de #1). Surfacé au smoke E2E. | `gen_scripts_index.local_imports` | Résolution sur le **dernier** segment du module (`import pkg.sub.mod` → `mod`) ; équivalent au cas plat, correct pour un package. | `graph/build.py` |
 
 ## Non-changements délibérés (ce qui était déjà bon)
@@ -93,3 +93,13 @@ suivi. Schema **1.4.0** (bump additif voulu → invalide le cache cockpit, les p
 avec leurs flots). Dogfood `cockpit/web` : 11 routes, 109 arêtes résolues (`indirect_ratio` 0.0). Écarté sur
 mesure : inférence de type locale TS (corpus fonctionnel, 0.0 sans elle), callers imbriqués, project-refs/
 monorepo (aucun corpus). Verrous : `test_typescript_calls.py`, `test_typescript_ts.py::test_symbol_enrichers_p7`.
+
+**Transverse T livré** : passe de durcissement dédiée, **contrat-neutre** (aucun changement de comportement,
+aucun bump de schéma) — elle verrouille des invariants tissés dans P1-P7 qui n'avaient pas de fixture propre.
+(1) **Déterminisme cross-OS** : le même projet en CRLF ou LF → index byte-identiques (jsonl + manifests),
+aucun `\r` en sortie (verrou #11). (2) **Contrat CLI** : balayage de TOUS les verbes de lecture (`where`,
+`callers`(+`--transitive`), `paths`, `imports`, `flow --list`, `subsystems`, `subsystem`) → rc 0 + enveloppe
+`ok`/`schema_version` uniforme ; échec logique en `ok:false` (rc 0) ; sans index, dégradation propre — le
+contrat exact que parse le cockpit. (3) **Non-régression de ranking `where`** : ordre et tie-break (score ↓,
+fichier, ligne) épinglés sur un corpus au score conçu. (4) **Volume** : `node_modules` de 300 fichiers ni
+énuméré ni indexé (l'élagage P4 tient à l'échelle). Verrou unique : `test_transverse_hardening.py` (23 tests).

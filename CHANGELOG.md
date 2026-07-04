@@ -4,6 +4,19 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Tests (durcissement transverse T — passe dédiée, **contrat-neutre**, aucun bump de schéma)
+- **Déterminisme cross-OS verrouillé** (`test_transverse_hardening.py`) : le même projet écrit en `\r\n` ou
+  `\n` produit des index **byte-identiques** (les 6 fichiers jsonl + manifests) et **aucun `\r`** ne fuit
+  dans la sortie — verrou du correctif multi-OS #11 (lecture newline-universelle neutralise `core.autocrlf`).
+- **Contrat CLI balayé sur TOUT verbe de lecture** : `where`/`callers`(+`--transitive`)/`paths`/`imports`/
+  `flow --list`/`subsystems`/`subsystem` → chacun rc 0 avec enveloppe `ok` + `schema_version` ; l'échec
+  logique reste `ok:false` dans le corps (rc 0) ; sans index bâti, dégradation propre uniforme
+  (`ok:false` + raison actionnable, jamais de traceback). C'est le contrat exact que parse le cockpit.
+- **Non-régression de ranking `where`** : corpus au score conçu → ordre et tie-break (score ↓, puis fichier,
+  puis ligne) épinglés ; corpus zéro-score exclu. Un changement de pondération de `_score` casse le test.
+- **Volume** : un `node_modules` de 300 fichiers n'est ni énuméré ni indexé (invariant de comptage
+  déterministe) — l'élagage du walk (P4) tient à l'échelle, bout-en-bout jusqu'à `symbols.jsonl`.
+
 ### Ajouté (durcissement P7 — parité TypeScript)
 - **Moteur `calls-ts-v1`** (`graph/typescript_calls.py`) : graphe d'appels TypeScript par tree-sitter, au
   **même schéma figé** que `calls-py-v1` — 1 ligne/site d'appel, `resolution`/`confidence`, arête `indirect`

@@ -80,6 +80,7 @@
     "tests/test_rollup.py": "949be00d27077a53b6c44ee4c75dba486c006088a2c5fa78e5db4959729cf5c4",
     "tests/test_skeleton.py": "9a0e4afd94e58cee4bcdf24bcbddd6d815d7c9f84296dc298b2d294a17b51355",
     "tests/test_symbols.py": "7020fcb1c43835a4b007a9e22674999cc36b5b00c089a1abfe849ac8cb0f150e",
+    "tests/test_transverse_hardening.py": "d469193c754c65e707d53b5f87e467e0403036056e1ef80e2e392317bf3553d1",
     "tests/test_typescript_calls.py": "41e81cbeb9908ee1d71ecf85eaf01e3f2e6b488ba67f7e717f5933c0ddcc9931",
     "tests/test_typescript_imports.py": "a5e99a109f5721c5be2f88d798a89479d553b88d634212e70cad048b85914b97",
     "tests/test_typescript_ts.py": "a0598a8994adab27b1513c0068f26d83e50ac5b53144bcd84d580eb2a46a6b34",
