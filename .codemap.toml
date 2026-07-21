@@ -19,10 +19,13 @@ select = "auto"
 # Comment regrouper les fichiers en sous-systèmes pour le rollup (`code-map.jsonl`).
 #   "top-segment" : 1er segment de chemin (défaut générique).
 #   "depth:N"     : N premiers segments.
-# `split` éclate certains préfixes à un niveau plus fin (ex. un monorepo `services/<svc>/…`
-# regroupé par service plutôt qu'en un seul bloc "services").
+# `split` éclate certains PRÉFIXES DE CHEMIN à un niveau plus fin. Un préfixe peut être :
+#   • mono-segment — un monorepo `services/<svc>/…` regroupé par service (au lieu d'un bloc "services") ;
+#   • multi-segment — un src-layout `src/<pkg>/<sous-paquet>/…` regroupé par sous-paquet
+#     (ex. split=["src/cockpit"] → sous-systèmes "src/cockpit/<sous-paquet>" ; un module directement
+#     sous le préfixe porte le préfixe comme étiquette). Sans ça, tout `src/…` s'effondre sous "src".
 strategy = "top-segment"
-split = []          # ex. ["services", "packages"]
+split = []          # ex. ["services", "packages"] ou ["src/mypkg"] (src-layout)
 
 [wiring]
 # Détection du câblage NON-import (un fichier cité par chaîne de chemin, pas importé) — ex. un
