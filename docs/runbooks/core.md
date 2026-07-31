@@ -34,6 +34,19 @@ Résout la racine (`--root` → `$CODEMAP_ROOT` → remontée vers `.codemap.tom
 `parents[N]` fixe) ; `rel` = chemin POSIX relatif (clé d'identité stable dans les index et manifests →
 byte-identité cross-OS).
 
+## roots.main_worktree_root() — la racine du répertoire de travail principal
+
+`src/codemap/core/roots.py` · appelé par `cli._resolve` (emprunt d'index, cf. runbook `cli`).
+Rend la racine **principale** si le chemin donné est une worktree git **liée**, sinon `None`. Résolution
+**stdlib pure**, aucun sous-processus `git` : le `.git` d'une worktree liée est un **fichier**
+(`gitdir: <chemin>`), et `<gitdir>/commondir` désigne le `.git` partagé — la racine principale en est le
+parent. Le cœur reste donc sans dépendance obligatoire (l'outil répond là où git n'est pas installé) et les
+fixtures de test n'ont besoin d'aucun dépôt réel.
+**Fail-soft intégral** : `.git` répertoire (repo normal) · gitfile illisible ou sans préfixe `gitdir:` ·
+`commondir` absent · `.git` commun qui ne s'appelle pas `.git` (dépôt nu, `--separate-git-dir` — il n'y a
+alors pas de worktree principale) ⇒ `None`. Jamais de racine **devinée** : l'appelant garde son
+comportement d'origine.
+
 ## jsonl.read_jsonl() / write_jsonl() — I/O JSONL Unicode-safe
 
 `src/codemap/core/jsonl.py` · read/write de tous les index.

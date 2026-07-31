@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from codemap import SCHEMA_VERSION, __version__
@@ -24,6 +25,24 @@ from codemap.config import Config
 from codemap.core import roots
 
 INDEX_DIRNAME = ".codemap"  # emplacement des index sous la racine du repo (correctif #7)
+INDEX_SENTINEL = "symbols.jsonl"  # marqueur « un build a réellement tourné » (tout `build` l'écrit)
+
+_borrow_warned = False
+
+
+def _warn_borrow(main_root: Path) -> None:
+    """Annonce l'emprunt d'index sur **stderr** — le JSON de stdout reste intact (l'enveloppe est un contrat
+    figé : y ajouter un champ imposerait un bump, donc un rebuild d'index chez tous les consommateurs, pour
+    une information d'ergonomie CLI). Invariant maison respecté : jamais de cap silencieux.
+
+    Émis **une seule fois par invocation** de `main()` (qui remet le drapeau à zéro) : `main()` re-résout
+    pour sa garde `needs_index`, le message sortirait sinon en double."""
+    global _borrow_warned
+    if _borrow_warned:
+        return
+    _borrow_warned = True
+    print(f"⚠ index emprunté au répertoire principal ({main_root})", file=sys.stderr)
+    print("  → ne voit pas le code de cette worktree ; `codemap build` pour l'à-jour", file=sys.stderr)
 
 
 class _SchemaVersionAction(argparse.Action):
@@ -39,15 +58,34 @@ class _SchemaVersionAction(argparse.Action):
         parser.exit()
 
 
-def _resolve(root_opt: str | None, out_opt: str | None = None) -> tuple[Path, Path, Config]:
+def _resolve(root_opt: str | None, out_opt: str | None = None, *,
+             borrow: bool = False) -> tuple[Path, Path, Config]:
     """Résout (racine, dossier d'index, config) pour toute sous-commande.
 
     `out_opt` (`--out`, P5) surcharge l'emplacement de l'index (défaut `<root>/.codemap`) — pour bâtir OU
     lire un index hors du repo (source read-only, cache dédié). Partagé par TOUTES les sous-commandes :
     `build --out X` écrit dans X, et `where/flow/... --out X` y lisent (sinon les lectures pointeraient le
-    défaut et ne verraient pas l'index déporté)."""
+    défaut et ne verraient pas l'index déporté).
+
+    `borrow=True` (verbes de **lecture** seulement) : dans une worktree liée SANS index propre — les index
+    dérivés ne sont pas versionnés, `git worktree add` ne les emporte donc pas — on lit celui du répertoire
+    de travail principal plutôt que de renvoyer « index absent » et de laisser l'appelant fouiller à
+    l'aveugle. L'emprunt s'annonce sur stderr (fraîcheur : l'index du principal ignore le code de la
+    worktree).
+
+    Les verbes qui **écrivent** gardent `borrow=False` : emprunter en écriture reviendrait à écrire l'index
+    de la feature dans le répertoire principal. Ce sont `build` **et `map`** (`build_repo_map` appelle
+    `symbols.build`) — la règle est « le verbe écrit-il dans `index_dir` ? », pas « est-il nommé build ? ».
+    `--out` explicite l'emporte sur tout et n'emprunte jamais (le plus spécifique gagne)."""
     root = roots.project_root(root_opt)
-    index_dir = Path(out_opt) if out_opt else root / INDEX_DIRNAME
+    if out_opt:
+        return root, Path(out_opt), Config.load(root)
+    index_dir = root / INDEX_DIRNAME
+    if borrow and not (index_dir / INDEX_SENTINEL).is_file():
+        main_root = roots.main_worktree_root(root)
+        if main_root is not None and (main_root / INDEX_DIRNAME / INDEX_SENTINEL).is_file():
+            _warn_borrow(main_root)
+            index_dir = main_root / INDEX_DIRNAME
     return root, index_dir, Config.load(root)
 
 
@@ -85,6 +123,9 @@ def _cmd_build(a: argparse.Namespace) -> int:
 def _cmd_map(a: argparse.Namespace) -> int:
     from codemap import render
 
+    # PAS d'emprunt : `build_repo_map` appelle `symbols.build` — `map` ÉCRIT son index. Emprunter y
+    # écrirait les symboles de la worktree dans le répertoire principal. Il n'en a de toute façon aucun
+    # besoin : il bâtit ce qui lui manque (d'où l'absence de `needs_index` sur ce verbe).
     root, index_dir, cfg = _resolve(a.root, a.out)
     res = render.build_repo_map(root, index_dir=index_dir, engine=cfg.engines,
                                 include=a.include or cfg.include,
@@ -99,12 +140,12 @@ def _cmd_map(a: argparse.Namespace) -> int:
 
 def _cmd_where(a: argparse.Namespace) -> int:
     from codemap import query
-    _, index_dir, _ = _resolve(a.root, a.out)
+    _, index_dir, _ = _resolve(a.root, a.out, borrow=True)
     return _emit(query.where(index_dir, a.intent, kind=a.kind, top_k=a.top_k, offset=a.offset))
 
 
 def _cmd_callers(a: argparse.Namespace) -> int:
-    _, index_dir, _ = _resolve(a.root, a.out)
+    _, index_dir, _ = _resolve(a.root, a.out, borrow=True)
     if a.transitive:  # maille SYMBOLE (graphe d'exécution calls.jsonl), pas le graphe d'imports
         from codemap import flow
         return _emit(flow.transitive_callers(index_dir, a.target, max_depth=a.depth))
@@ -114,19 +155,19 @@ def _cmd_callers(a: argparse.Namespace) -> int:
 
 def _cmd_paths(a: argparse.Namespace) -> int:
     from codemap import flow
-    _, index_dir, _ = _resolve(a.root, a.out)
+    _, index_dir, _ = _resolve(a.root, a.out, borrow=True)
     return _emit(flow.paths(index_dir, a.source, a.target, max_depth=a.depth))
 
 
 def _cmd_imports(a: argparse.Namespace) -> int:
     from codemap import query
-    _, index_dir, _ = _resolve(a.root, a.out)
+    _, index_dir, _ = _resolve(a.root, a.out, borrow=True)
     return _emit(query.imports(index_dir, a.target))
 
 
 def _cmd_flow(a: argparse.Namespace) -> int:
     from codemap import flow
-    _, index_dir, _ = _resolve(a.root, a.out)
+    _, index_dir, _ = _resolve(a.root, a.out, borrow=True)
     if a.list:
         return _emit(flow.list_operations(index_dir))
     if not a.entry:
@@ -140,13 +181,13 @@ def _cmd_flow(a: argparse.Namespace) -> int:
 
 def _cmd_subsystems(a: argparse.Namespace) -> int:
     from codemap import query
-    _, index_dir, _ = _resolve(a.root, a.out)
+    _, index_dir, _ = _resolve(a.root, a.out, borrow=True)
     return _emit(query.subsystems(index_dir))
 
 
 def _cmd_subsystem(a: argparse.Namespace) -> int:
     from codemap import query
-    _, index_dir, _ = _resolve(a.root, a.out)
+    _, index_dir, _ = _resolve(a.root, a.out, borrow=True)
     return _emit(query.subsystem(index_dir, a.name, with_symbols=a.symbols))
 
 
@@ -224,6 +265,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    global _borrow_warned
+    _borrow_warned = False  # état par INVOCATION (et non par processus) : `main()` rappelé en test/in-process
     ap = build_parser()
     a = ap.parse_args(argv)
     # Garde index-absent pour les verbes de lecture : sans elle, `where` planterait (traceback
@@ -231,7 +274,7 @@ def main(argv=None) -> int:
     # rend `[]` sur fichier absent). On dégrade proprement, comme docs-map/front-map : message
     # actionnable, exit 0. `symbols.jsonl` = marqueur « build a tourné » (tout `build` l'écrit).
     if getattr(a, "needs_index", False):
-        _, index_dir, _ = _resolve(a.root, a.out)
+        _, index_dir, _ = _resolve(a.root, a.out, borrow=True)
         if not (index_dir / "symbols.jsonl").is_file():
             from codemap.rollup import ENGINE
             return _emit({"ok": False, "reason": "index absent — lance `codemap build`",

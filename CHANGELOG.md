@@ -4,6 +4,28 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Ajouté — emprunt de l'index du répertoire principal depuis une worktree (**aucun bump de schéma**)
+- **Le défaut** : les index dérivés ne sont pas versionnés (bon choix — caches reconstructibles, immunisés
+  au skew mtime), donc `git worktree add` **ne les emporte pas**. Or le `work-loop` impose de travailler en
+  worktree. Dans le seul endroit où l'on code, tout verbe de lecture répondait « index absent — lance
+  `codemap build` » et l'appelant retombait sur `grep` : la règle **anti-archéologie** était structurellement
+  inapplicable là où elle compte. Friction **par défaut**, à chaque feature, pas un cas limite.
+- **Le fix** : `roots.main_worktree_root()` (stdlib pur — gitfile `.git` + `commondir`, **aucun**
+  sous-processus `git`, le cœur reste sans dépendance obligatoire) ; `cli._resolve(borrow=True)` sur les
+  verbes de **lecture** lit l'index du répertoire de travail principal quand la worktree n'a pas le sien.
+- **Les verbes qui ÉCRIVENT n'empruntent JAMAIS** (`borrow=False`) : ils écriraient l'index de la feature
+  dans le répertoire principal, corrompant en silence celui de `dev`. Ce sont `build` **et `map`** — le nom
+  de `map` ne dit pas qu'il écrit, mais `render.build_repo_map` appelle `symbols.build` ; le critère est
+  « écrit-il dans `index_dir` ? ». Gardé par test paramétré sur les deux. `--out` explicite l'emporte et
+  n'emprunte pas.
+- **Fraîcheur annoncée sur stderr**, pas dans l'enveloppe JSON : l'index du principal ignore le code de la
+  worktree (suffisant pour du repérage, pas pour de la revue) et l'invariant maison est « jamais de cap
+  silencieux ». Le choix du canal est **délibéré** — l'enveloppe est un contrat figé dont tout ajout de champ
+  impose un bump, donc un **rebuild d'index chez tous les consommateurs** : disproportionné pour une
+  information d'ergonomie CLI. **`schema_version` inchangé (1.6.0), stdout byte-identique.**
+- **Fail-soft intégral** : `.git` répertoire, gitfile mal formé, `commondir` absent, dépôt nu ⇒ aucune racine
+  devinée, comportement d'aujourd'hui à l'identique. Rien à emprunter ⇒ le message « index absent » mot pour mot.
+
 ### Changé — dé-bruitage des appels `indirect` (schema_version **1.5.0 → 1.6.0**)
 - Un appel de méthode au nom **builtin** (`get`/`keys`/`resolve`/`split`/… — `_BUILTIN_METHODS`) sur un
   receveur au **type inconnu** est désormais **omis** (traité comme externe, comme `.read_text`/`.append`
