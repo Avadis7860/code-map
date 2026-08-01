@@ -48,6 +48,8 @@ graphe Python (assemblage commun `graph/assemble`).
 
 ## Zones non détaillées (signalées, non faux-complétées)
 
+- `ts_pairs` (typescript_imports) : les paires importeur→importé du côté TS, symétrique de `_py_pairs` —
+  consommé par `build.generate` pour composer le graphe d'imports des deux langages.
 - Toute la **mécanique de résolution** : `_Lut`, `_resolve`, `_resolve_type`, `_local_ctx`,
   `_import_tables`, `_collect_calls`, `_caller_bodies`, `_argparse_verbs`, `find_entrypoints` (py) ;
   `_reexports`, `_follow`, `_import_bindings`, `_iter_callers` (ts) ; `_load_aliases`, `_resolve`,

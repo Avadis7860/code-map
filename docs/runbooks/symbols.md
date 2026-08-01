@@ -44,3 +44,7 @@ d'IDF). `_score` : `0.7 × couverture(nom+signature+lead) + 0.3 × bonus-nom`, b
 
 - `_resolve_keys` (aplatissement des sélecteurs de moteur), `_fold`, `COLUMNS` : mécanique. Le schéma
   `Symbol` : voir `runbooks/engines.md` + `docs/schema-contract.md`.
+- `resolve_extractors` (moteurs demandés → extracteurs réellement disponibles + table suffixe→extension),
+  `iter_sources` (l'énumération du périmètre) et `source_state` (l'état haché de ce périmètre). Ce trio est
+  la **définition du périmètre**, et c'est pour ça qu'il est partagé : `build` et `check` s'appuient sur
+  `source_state`, faute de quoi le diagnostic porterait sur un autre jeu de fichiers que la construction.

@@ -4,6 +4,23 @@
 `ensure_symbols`). « Où est X / qui appelle X / qui importe X ». Chaque verbe renvoie un dict + `engine`.
 Le graphe de FLOT (« comment se déroule X ») vit dans `runbooks/flow.md`.
 
+## check() — cohérence + FRAÎCHEUR de l'index local (l'auto-diagnostic)
+
+`src/codemap/query.py:29` · appelé par `cli._cmd_check` (`codemap check`).
+Re-hache les sources et compare au manifest — c'est le seul verbe qui répond à « l'index que j'interroge
+est-il encore à jour ? ». Le périmètre vient de `symbols.source_state`, la **même** énumération que
+`build` : un `check` qui réénumérerait de son côté rendrait un verdict sur un autre jeu de fichiers.
+Trois causes de péremption, distinguées parce qu'elles n'ont pas le même remède : sources bougées
+(`stale`/`added`/`removed`) → `codemap build` incrémental ; **contrat** périmé (`schema_version`/`engines`/
+`available` ont changé — les symboles réutilisés par hash seraient faux) → rebuild complet, que `build`
+déclenche seul sur ce signal ; **rollup** en retard (`code-map.jsonl` derrière `symbols.jsonl`/
+`scripts.jsonl`, donc verbes d'altitude faux) → `codemap build`. Sort `{ok, files, engines, available}`
+plus les listes en cause et une `reason` actionnable. Index absent ou manifest illisible → `ok:false` avec
+la raison, jamais un traceback. Un `signals` non bloquant annonce tree-sitter manquant : l'index est
+**valide mais aveugle au TypeScript**, et le taire ferait un vert sur un index amputé.
+**LIMITE à connaître** : les verbes de LECTURE (`where`, `subsystem`, `callers`…) n'annoncent PAS encore la
+péremption d'eux-mêmes — c'est `check` qu'on lance avant de croire une réponse.
+
 ## subsystems() — vue d'altitude
 
 `src/codemap/query.py:106` · appelé par `cli._cmd_subsystems`.

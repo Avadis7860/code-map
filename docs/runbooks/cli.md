@@ -19,8 +19,10 @@ tourné ».
 TOUTES les sous-commandes). Sous-parsers : `build` (`--include`/`--force`), `map` (`--max-files`/
 `--max-per-file`/`--max-tokens`), `where` (`--kind`/`--top-k`/`--offset`), `callers` (`--transitive`/
 `--depth`), `paths`, `imports`, `flow` (`--list`/`--depth`/`--format`), `subsystems`, `subsystem`
-(`--symbols`). Les verbes de lecture portent `needs_index=True`. **Toute évolution de surface CLI se
-lit/modifie ici.**
+(`--symbols`), `check`. Les verbes de lecture portent `needs_index=True` — sauf `check`, qui est
+précisément le diagnostic de l'index absent ou périmé et doit donc répondre sans lui. **Toute évolution de
+surface CLI se lit/modifie ici.** Ce contrat dit la SURFACE, pas l'effet : quels verbes écrivent sur le
+disque est tranché dans sa propre section (« Quels verbes ÉCRIVENT… »), et nulle part ailleurs.
 
 ## _cmd_build() — la séquence de construction
 
@@ -44,14 +46,29 @@ worktree liée (`roots.main_worktree_root`), on lit l'index du répertoire de tr
 
 Trois garde-fous, chacun load-bearing :
 - **les verbes qui ÉCRIVENT n'empruntent jamais** (`borrow=False`, le défaut) — ils écriraient l'index de la
-  feature dans le répertoire principal, corrompant en silence celui de `dev`. Ce sont `build` **et `map`** :
-  `render.build_repo_map` appelle `symbols.build`, donc `map` écrit malgré son nom. Le critère est « le
-  verbe écrit-il dans `index_dir` ? », jamais son nom ;
+  feature dans le répertoire principal, corrompant en silence celui de `dev`. **Lesquels écrivent : voir la
+  section suivante** (c'est là, et là seulement, que la liste est tenue) ;
 - **`--out` explicite l'emporte** et n'emprunte pas (le plus spécifique gagne) ;
 - **la fraîcheur s'annonce** — `_warn_borrow` écrit sur **stderr** (jamais dans l'enveloppe JSON, qui est un
   contrat figé : un champ de plus = un bump = un rebuild d'index chez tous les consommateurs). L'index du
   principal ignore le code de la worktree : suffisant pour du **repérage**, pas pour de la **revue**. Une
   seule émission par invocation (`main()` re-résout pour sa garde `needs_index`).
+
+## Quels verbes ÉCRIVENT un index sur le disque — `build` et `map` — et lesquels ne font que LIRE (effet de bord des sous-commandes CLI)
+
+**Deux verbes écrivent dans `index_dir` : `build` et `map`.** Tous les autres (`where`, `callers`,
+`imports`, `paths`, `flow`, `subsystems`, `subsystem`, `check`) sont des **lectures** pures.
+
+`map` écrit **malgré son nom** : il rend une carte markdown sur stdout, mais `render.build_repo_map`
+appelle `symbols.build` en chemin, donc il produit un index au passage. C'est le piège de ce contrat, et il
+a un coût réel — un `codemap map` lancé depuis une worktree, s'il empruntait, écrirait l'index de la
+feature dans le répertoire principal et **corromprait en silence l'index de `dev`**.
+
+Le critère n'est donc **jamais le nom du verbe** mais la question « ce verbe écrit-il dans `index_dir` ? ».
+C'est elle qui pilote `borrow` dans `_resolve` (ci-dessus) : les writers ont `borrow=False`, le défaut ; les
+lectures peuvent emprunter l'index du répertoire principal quand la worktree n'en a pas. Un verbe neuf qui
+écrit doit être ajouté ici **et** partir avec `borrow=False` — la liste ci-dessus est le seul endroit du
+repo qui la tient.
 
 ## _emit() / _SchemaVersionAction — enveloppe et négociation
 
