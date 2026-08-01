@@ -6,7 +6,7 @@ Le câblage argparse est **complet et figé** ici ; chaque handler délègue à 
 
 ## main() — entrée + garde index-absent
 
-`src/codemap/cli.py:263`.
+`src/codemap/cli.py:284`.
 Construit le parser, parse, délègue à `a.func(a)`. **Garde** : pour tout verbe marqué `needs_index=True`
 (les lectures), si `symbols.jsonl` manque, renvoie un `{ok:false, reason:"index absent — lance codemap
 build"}` (exit 0) au lieu d'un traceback ou d'un vide trompeur. `symbols.jsonl` = marqueur « build a
@@ -14,7 +14,7 @@ tourné ».
 
 ## build_parser() — le contrat de verbes (figé)
 
-`src/codemap/cli.py:190`.
+`src/codemap/cli.py:206`.
 `prog="codemap"` + `--version` + `--schema-version`. Parent commun : `--root` ET `--out` (partagés par
 TOUTES les sous-commandes). Sous-parsers : `build` (`--include`/`--force`), `map` (`--max-files`/
 `--max-per-file`/`--max-tokens`), `where` (`--kind`/`--top-k`/`--offset`), `callers` (`--transitive`/
@@ -24,7 +24,7 @@ lit/modifie ici.**
 
 ## _cmd_build() — la séquence de construction
 
-`src/codemap/cli.py:103`.
+`src/codemap/cli.py:104`.
 L'ordre de build est **load-bearing** : `clear_cache()` (borne le cache d'AST au build) → `symbols.build`
 (les callees) → `graph_build.generate` (le périmètre d'imports) → `graph_calls.generate` (arêtes
 d'exécution, APRÈS symbols+graph) → `rollup.generate` (vue d'altitude). Chaque couche lit ce que la
@@ -55,7 +55,7 @@ Trois garde-fous, chacun load-bearing :
 
 ## _emit() / _SchemaVersionAction — enveloppe et négociation
 
-`src/codemap/cli.py:91` (_emit), `:48` (_SchemaVersionAction).
+`src/codemap/cli.py:92` (_emit), `:48` (_SchemaVersionAction).
 `_emit` enveloppe tout payload : `{ok:true, ...data, schema_version}` — un `ok:false` déjà posé l'emporte ;
 **rc toujours 0** pour les verbes JSON (le succès logique se lit dans `ok`). `_SchemaVersionAction`
 (`--schema-version`) imprime la version du contrat **sans index** — un consommateur (cockpit) l'interroge

@@ -23,7 +23,7 @@ appelé en tête de `codemap build`. Sentinelle `_MISS` : distingue « absent »
 
 ## hashing.sha_text() — le hash de fraîcheur (source unique)
 
-`src/codemap/core/hashing.py:17` · appelé partout où l'on hache une source.
+`src/codemap/core/hashing.py:16` · appelé partout où l'on hache une source.
 sha256 du texte UTF-8 (`errors=replace`). UN seul hash juge tous les dérivés (index + manifests). Lecture
 newline-universelle chez les appelants → même hash cross-OS.
 

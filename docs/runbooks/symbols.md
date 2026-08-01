@@ -6,7 +6,7 @@ load/list/query. Ranking lexical borné `[0,1]` (pas d'IDF).
 
 ## build() — extraction incrémentale → symbols.jsonl
 
-`src/codemap/symbols.py:79` · appelé par `cli._cmd_build` et `render.build_repo_map`.
+`src/codemap/symbols.py:115` · appelé par `cli._cmd_build` et `render.build_repo_map`.
 Entrées : `root, out_dir, *, engines, include, exclude`. Résout les clés de moteur (`_resolve_keys`),
 énumère les fichiers du périmètre (`core.walk.iter_files`), hache chaque source. **Réutilisation par
 hash** permise seulement si `(schema_version, engines, available)` inchangés (`reuse_ok`) — sinon
@@ -17,17 +17,17 @@ un bump de schéma périmerait des symboles superficiels). Écrit `symbols.jsonl
 
 ## load_symbols() — relecture de l'index
 
-`src/codemap/symbols.py:158` · appelé par query/rollup/render/flow-adjacents.
+`src/codemap/symbols.py:186` · appelé par query/rollup/render/flow-adjacents.
 Charge `symbols.jsonl`. **Lève** `FileNotFoundError` si l'index n'existe pas (« lance codemap build »).
 
 ## list_symbols() — navigation filtrée
 
-`src/codemap/symbols.py:166` · appelé par les couches de navigation.
+`src/codemap/symbols.py:194` · appelé par les couches de navigation.
 Symboles filtrés par `scope`/`file`, colonnes stables (`COLUMNS`), borné par `limit` avec `total`.
 
 ## query_symbols() — « où est X » (ranking lexical, sans troncature silencieuse)
 
-`src/codemap/symbols.py:191` · appelé par `query.where`.
+`src/codemap/symbols.py:219` · appelé par `query.where`.
 Entrées : `intent, kind, paths, top_k, offset`. Tokenise, score chaque symbole (`_score`), garde
 `score>0`, trie décroissant, applique la fenêtre `[offset, offset+top_k[`. Sortie `{results, total,
 offset, engine}` — **`total` + `offset` mettent fin à la troncature silencieuse** : l'appelant sait
@@ -35,7 +35,7 @@ combien de matches existent au-delà de la fenêtre et peut paginer.
 
 ## tokenize() / _score() — la mécanique lexicale
 
-`src/codemap/symbols.py:54` (tokenize), `:178` (_score).
+`src/codemap/symbols.py:55` (tokenize), `:178` (_score).
 `tokenize` : accents repliés (NFKD), camel/snake éclatés, mots-outils FR+EN retirés, dédup (hygiène, pas
 d'IDF). `_score` : `0.7 × couverture(nom+signature+lead) + 0.3 × bonus-nom`, borné `[0,1]`. C'est la
 **source** du même scoring vendorisé dans docs-map/front-map.

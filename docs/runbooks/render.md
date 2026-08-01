@@ -36,7 +36,7 @@ Par sous-système (`subsystem_of`) : fichiers, comptes, `export_count`, `kinds`/
 
 ## layout.subsystem_of() — chemin → étiquette de sous-système
 
-`src/codemap/layout.py:18` · appelé par `graph/build`, `assemble`, `rollup`.
+`src/codemap/layout.py:21` · appelé par `graph/build`, `assemble`, `rollup`.
 Stratégie config-driven (`config.subsystem_strategy`) : `top-segment` (défaut, 1er segment) | `depth:N`
 (N premiers segments). `config.subsystem_split` éclate certains préfixes d'un niveau (ex.
 `services/<svc>`). Hébergé dans ce module neutre car DEUX couches en dépendent (éviter `graph → rollup`).
