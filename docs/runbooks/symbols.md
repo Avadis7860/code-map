@@ -35,7 +35,7 @@ combien de matches existent au-delà de la fenêtre et peut paginer.
 
 ## tokenize() / _score() — la mécanique lexicale
 
-`src/codemap/symbols.py:55` (tokenize), `:178` (_score).
+`src/codemap/symbols.py:55` (tokenize), `:206` (_score).
 `tokenize` : accents repliés (NFKD), camel/snake éclatés, mots-outils FR+EN retirés, dédup (hygiène, pas
 d'IDF). `_score` : `0.7 × couverture(nom+signature+lead) + 0.3 × bonus-nom`, borné `[0,1]`. C'est la
 **source** du même scoring vendorisé dans docs-map/front-map.
