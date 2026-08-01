@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -76,6 +77,41 @@ def _resolve_keys(root: Path, engines: list[str]) -> list[str]:
     return keys
 
 
+def resolve_extractors(root: Path, engines: list[str]) -> tuple[list[str], dict[str, Any], dict[str, bool]]:
+    """(clés de moteurs, extracteur par suffixe, dispo) — la résolution partagée `build`/`check`."""
+    reg = registry()
+    keys = _resolve_keys(root, engines)
+    extractors = {k: reg[k] for k in keys}
+    suffix_to_ext = {suf: ext for ext in extractors.values() for suf in ext.suffixes}
+    available = {k: extractors[k].available() for k in keys}
+    return keys, suffix_to_ext, available
+
+
+def iter_sources(root: Path, suffix_to_ext: dict[str, Any], *,
+                 include: list[str], exclude: list[str]) -> Iterator[tuple[Path, str, Any]]:
+    """Les fichiers que l'index COUVRE, dans l'ordre du walk (chemin, rel POSIX, extracteur).
+
+    SOURCE UNIQUE de `build` et de `check` : si `check` réénumérait le périmètre de son côté, il rendrait un
+    verdict sur un jeu de fichiers qui n'est pas celui de l'index — un faux vert par construction. Un test
+    l'exige (`test_check.py::test_check_couvre_exactement_le_perimetre_de_build`)."""
+    for p, rel in iter_files(root, suffixes=tuple(suffix_to_ext), include=include,
+                             extra_exclude=set(exclude)):
+        ext = suffix_to_ext.get(p.suffix)
+        if ext is None or any(rel.endswith(s) for s in ext.skip_suffixes):
+            continue
+        yield p, rel, ext
+
+
+def source_state(root: Path, *, engines: list[str], include: list[str] | None = None,
+                 exclude: list[str] | None = None) -> tuple[list[str], dict[str, bool], dict[str, str]]:
+    """L'état COURANT des sources : (moteurs, dispo, {rel: sha}) — ce que `check` compare au manifest."""
+    keys, suffix_to_ext, available = resolve_extractors(Path(root), engines)
+    hashes = {rel: sha_text(p.read_text(encoding="utf-8", errors="replace"))
+              for p, rel, _ in iter_sources(Path(root), suffix_to_ext,
+                                            include=include or [], exclude=exclude or [])}
+    return keys, available, hashes
+
+
 def build(root: Path, out_dir: Path, *, engines: list[str], include: list[str] | None = None,
           exclude: list[str] | None = None) -> dict:
     """Construit `symbols.jsonl` via le(s) moteur(s), incrémental par hash. Renvoie le manifest.
@@ -88,12 +124,7 @@ def build(root: Path, out_dir: Path, *, engines: list[str], include: list[str] |
     root, out_dir = Path(root), Path(out_dir)
     include = include or []
     exclude = exclude or []
-    reg = registry()
-    keys = _resolve_keys(root, engines)
-    extractors = {k: reg[k] for k in keys}
-    suffix_to_ext = {suf: ext for ext in extractors.values() for suf in ext.suffixes}
-    union = tuple(suffix_to_ext)
-    available = {k: extractors[k].available() for k in keys}
+    keys, suffix_to_ext, available = resolve_extractors(root, engines)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     sym_path = out_dir / "symbols.jsonl"
@@ -122,10 +153,7 @@ def build(root: Path, out_dir: Path, *, engines: list[str], include: list[str] |
     file_hashes: dict[str, str] = {}
     langs_seen: set[str] = set()
     reused = parsed = 0
-    for p, rel in iter_files(root, suffixes=union, include=include, extra_exclude=set(exclude)):
-        ext = suffix_to_ext.get(p.suffix)
-        if ext is None or any(rel.endswith(s) for s in ext.skip_suffixes):
-            continue
+    for p, rel, ext in iter_sources(root, suffix_to_ext, include=include, exclude=exclude):
         src = p.read_text(encoding="utf-8", errors="replace")
         fh = sha_text(src)
         file_hashes[rel] = fh

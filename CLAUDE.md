@@ -47,7 +47,8 @@ Ce que couvre chaque doc (cibles de `docsmap where`) :
   `quality-gate` (ruff + mypy + pytest + déterminisme) · `port-tool` (extraction outil-par-outil).
 - **Hook** (`.claude/hooks/post-edit-check.py`) : `py_compile` + `ruff` sur le `.py` touché à chaque édition.
 - **Persona** (`.claude/output-styles/tool-builder.md`) : posture outilleur déterministe.
-- **Auto-carte** : `codemap where/callers/imports/subsystems` sur ce repo même (l'outil s'auto-interroge).
+- **Auto-carte** : `codemap where/callers/imports/subsystems` sur ce repo même (l'outil s'auto-interroge) ;
+  `codemap check` dit si l'index qu'on interroge est encore frais — le faire AVANT de croire une réponse.
 - **Carte de doc** : `docsmap where/sections/read/check` sur la prose `docs/` de ce repo (injecté, zéro-dép).
 - **Doc tierce** : MCP `vault-catalogs` (`query_catalog` scopé, `read_doc`) s'il est branché.
 

@@ -4,6 +4,33 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) · versionnage
 
 ## [Non publié]
 
+### Ajouté — verbe `check` : l'auto-diagnostic de l'index local (**aucun bump de schéma**)
+- **Le défaut** : `docsmap` et `frontmap` portaient un `check` ; `codemap` non (`invalid choice: 'check'`).
+  La seule map sans auto-diagnostic était donc celle dont l'index périme le plus vite — elle indexe le code,
+  qui change à chaque commit. Écart mesuré le 2026-08-01 alors que les trois maps se veulent **jumelles**.
+- **Le fix** : `query.check(index_dir, root, cfg)`, calqué sur ses deux jumeaux. Re-hache les sources et
+  compare à `symbols.manifest.json` → `stale` / `added` / `removed`, chacun **nommé** (dire « pas frais »
+  sans dire *quoi* n'est pas un diagnostic). Trois causes distinguées parce qu'elles ne se lisent pas
+  pareil : sources bougées · **contrat périmé** (`schema_version`/`engines`/`available` — au bump, les
+  symboles réutilisés par hash seraient périmés, sources inchangées ou non) · **rollup en retard** sur
+  `symbols.jsonl`/`scripts.jsonl`, cas où `subsystems` mentirait sans le dire.
+- **Le périmètre vient de `build`, pas d'une seconde énumération** : `symbols.resolve_extractors` /
+  `iter_sources` / `source_state` sont extraits en **source unique** partagée. Un `check` qui réénumérerait
+  de son côté rendrait un verdict sur un autre jeu de fichiers que l'index — un faux vert par construction.
+  Verrouillé par `test_check_couvre_exactement_le_perimetre_de_build` (`exclude` compris).
+- **Aucun emprunt, pas de `needs_index`** — comme chez les deux jumeaux : `check` diagnostique l'index
+  **LOCAL**. Emprunter celui du répertoire principal changerait de sujet, « tu n'as pas d'index ici »
+  deviendrait un verdict vert sur l'index d'un autre. Testé.
+- Code de retour `0` frais / `1` sinon, **même contrat que `docsmap check` et `frontmap check`** : un shell
+  peut brancher dessus indifféremment sur les trois. `schema_version` inchangé (1.6.0).
+
+### Changé — un commentaire n'affirme plus une propriété d'un AUTRE repo
+- `cli.py` disait « on dégrade proprement, **comme docs-map/front-map** ». C'était **faux à l'écriture**
+  (les deux rendaient encore un vide trompeur) et rien ne le vérifiait ; le portage du 2026-07-31 a rendu la
+  phrase vraie **par accident de calendrier**. L'assertion est retirée : ce fichier ne parle plus que de ce
+  qu'il peut prouver localement. La parité du socle est désormais **mesurée** côté vault
+  (`health.py::check_map_toolkit_parity` — verbe de socle absent → rouge).
+
 ### Ajouté — emprunt de l'index du répertoire principal depuis une worktree (**aucun bump de schéma**)
 - **Le défaut** : les index dérivés ne sont pas versionnés (bon choix — caches reconstructibles, immunisés
   au skew mtime), donc `git worktree add` **ne les emporte pas**. Or le `work-loop` impose de travailler en

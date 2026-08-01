@@ -120,6 +120,18 @@ def _cmd_build(a: argparse.Namespace) -> int:
                   "calls": calls_res, "rollup": res})
 
 
+def _cmd_check(a: argparse.Namespace) -> int:
+    from codemap import query
+
+    # PAS d'emprunt (ni de garde `needs_index`) : `check` est le diagnostic de l'index LOCAL. Répondre avec
+    # celui du principal changerait de sujet — « tu n'as pas d'index ici » deviendrait un verdict vert sur
+    # l'index d'un autre. Il porte déjà son `ok:false` « index absent » honnête.
+    root, index_dir, cfg = _resolve(a.root, a.out)
+    res = query.check(index_dir, root, cfg)
+    _emit(res)
+    return 0 if res.get("ok") else 1
+
+
 def _cmd_map(a: argparse.Namespace) -> int:
     from codemap import render
 
@@ -261,6 +273,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--symbols", action="store_true")
     s.set_defaults(func=_cmd_subsystem, needs_index=True)
 
+    # `check` ne porte PAS `needs_index` : c'est lui qui diagnostique l'absence d'index, la garde de `main()`
+    # le court-circuiterait avec un message moins précis.
+    c = sub.add_parser("check", parents=[common], help="cohérence + fraîcheur de l'index")
+    c.set_defaults(func=_cmd_check)
+
     return ap
 
 
@@ -271,8 +288,12 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     # Garde index-absent pour les verbes de lecture : sans elle, `where` planterait (traceback
     # `load_symbols`) et `subsystems`/`callers`/`imports` renverraient un vide TROMPEUR (read_jsonl
-    # rend `[]` sur fichier absent). On dégrade proprement, comme docs-map/front-map : message
-    # actionnable, exit 0. `symbols.jsonl` = marqueur « build a tourné » (tout `build` l'écrit).
+    # rend `[]` sur fichier absent). On dégrade proprement : message actionnable, exit 0.
+    # `symbols.jsonl` = marqueur « build a tourné » (tout `build` l'écrit).
+    # (Ce commentaire affirmait « comme docs-map/front-map ». Retiré le 2026-08-01 : une assertion sur un
+    # AUTRE repo que rien ne vérifie — elle était d'ailleurs fausse à l'écriture, les deux rendaient encore
+    # un vide trompeur. La parité du socle est désormais MESURÉE, côté vault, par
+    # `health.py::check_map_toolkit_parity` ; ce fichier ne parle plus que de ce qu'il peut prouver.)
     if getattr(a, "needs_index", False):
         _, index_dir, _ = _resolve(a.root, a.out, borrow=True)
         if not (index_dir / "symbols.jsonl").is_file():
