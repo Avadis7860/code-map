@@ -4,17 +4,41 @@
 Le câblage argparse est **complet et figé** ici ; chaque handler délègue à sa couche. `INDEX_DIRNAME =
 ".codemap"`. Sortie JSON sous **enveloppe uniforme** (`ok` + `schema_version`).
 
-## main() — entrée + garde index-absent
+## main() — entrée + garde index-absent + signal de péremption
 
-`src/codemap/cli.py:284`.
-Construit le parser, parse, délègue à `a.func(a)`. **Garde** : pour tout verbe marqué `needs_index=True`
-(les lectures), si `symbols.jsonl` manque, renvoie un `{ok:false, reason:"index absent — lance codemap
-build"}` (exit 0) au lieu d'un traceback ou d'un vide trompeur. `symbols.jsonl` = marqueur « build a
-tourné ».
+`src/codemap/cli.py:340`.
+Construit le parser, parse, délègue à `a.func(a)`. **Deux gardes**, au même point — celui où l'index est
+déjà résolu, pour tout verbe marqué `needs_index=True` (les lectures) :
+
+1. **index absent** → `{ok:false, reason:"index absent — lance codemap build"}` (exit 0) au lieu d'un
+   traceback ou d'un vide trompeur. `symbols.jsonl` = marqueur « build a tourné ».
+2. **index périmé** → `_warn_stale(query.check(...))` sur **stderr**. Un index emprunté au répertoire
+   principal se tait (le `⚠ index emprunté` dit déjà la chose, et hacher le code de la worktree contre le
+   manifest du principal rendrait tout le diff « périmé »).
+
+Point d'appel **unique** : les 8 verbes de lecture y passent tous, donc une seule émission par invocation
+— un câblage verbe par verbe dériverait au prochain verbe ajouté.
+
+## _warn_stale() / _fmt_files() — dire qu'on sert périmé, sans toucher le contrat
+
+`src/codemap/cli.py:63` et `:55`.
+Émet sur **stderr** uniquement : l'enveloppe JSON de stdout est un contrat inter-consommateurs (le cockpit
+appelle `codemap` en boîte noire) — un champ de plus imposerait un bump et un rebuild d'index partout.
+Trois catégories distinguées parce qu'elles ne coûtent pas la même chose au lecteur : `∅` jamais indexé
+(le fichier est absent de **toute** réponse — un silence), `≠` modifié depuis le build (les adresses
+servies pour lui sont **fausses**), `–` disparu du disque. Les causes non-fichier (contrat de schéma,
+rollup en retard) sont reprises du `reason` de `check`. Cap à `_STALE_CAP = 5` chemins nommés par
+catégorie, **le reste compté** (`… +N autre(s)`) : jamais de cap silencieux.
+
+Pourquoi aux verbes de LECTURE et pas seulement dans `check` : `check` savait déjà tout, mais personne ne
+le tape avant une question. Défaut mesuré le 2026-08-01 — dans `task-map`, `codemap where` rendait 3
+lignes fausses sur 16 pour `src/taskmap/graph.py` en répondant `"ok": true`, stderr vide.
+**Coût assumé** : +50 ms sur le plus gros repo de la famille (cockpit, 339 fichiers) — 0,17 s → 0,22 s.
+C'est le re-hachage des sources, et il ne se réduit pas sans mentir.
 
 ## build_parser() — le contrat de verbes (figé)
 
-`src/codemap/cli.py:206`.
+`src/codemap/cli.py:262`.
 `prog="codemap"` + `--version` + `--schema-version`. Parent commun : `--root` ET `--out` (partagés par
 TOUTES les sous-commandes). Sous-parsers : `build` (`--include`/`--force`), `map` (`--max-files`/
 `--max-per-file`/`--max-tokens`), `where` (`--kind`/`--top-k`/`--offset`), `callers` (`--transitive`/
@@ -26,7 +50,7 @@ disque est tranché dans sa propre section (« Quels verbes ÉCRIVENT… »), et
 
 ## _cmd_build() — la séquence de construction
 
-`src/codemap/cli.py:104`.
+`src/codemap/cli.py:160`.
 L'ordre de build est **load-bearing** : `clear_cache()` (borne le cache d'AST au build) → `symbols.build`
 (les callees) → `graph_build.generate` (le périmètre d'imports) → `graph_calls.generate` (arêtes
 d'exécution, APRÈS symbols+graph) → `rollup.generate` (vue d'altitude). Chaque couche lit ce que la
@@ -34,7 +58,7 @@ précédente a écrit (couches découplées).
 
 ## _resolve() — (racine, dossier d'index, config) + emprunt en worktree
 
-`src/codemap/cli.py:61` · `_warn_borrow` `:33`.
+`src/codemap/cli.py:117` · `_warn_borrow` `:37`.
 Résout la racine (`roots.project_root`), l'index (`--out` ou `<root>/.codemap`), `Config.load`. `--out`
 permet de bâtir/lire un index **hors** du repo (source read-only, cache dédié) — partagé par build ET les
 lectures (sinon elles pointeraient le défaut).
@@ -72,7 +96,7 @@ repo qui la tient.
 
 ## _emit() / _SchemaVersionAction — enveloppe et négociation
 
-`src/codemap/cli.py:92` (_emit), `:48` (_SchemaVersionAction).
+`src/codemap/cli.py:148` (_emit), `:104` (_SchemaVersionAction).
 `_emit` enveloppe tout payload : `{ok:true, ...data, schema_version}` — un `ok:false` déjà posé l'emporte ;
 **rc toujours 0** pour les verbes JSON (le succès logique se lit dans `ok`). `_SchemaVersionAction`
 (`--schema-version`) imprime la version du contrat **sans index** — un consommateur (cockpit) l'interroge
@@ -80,7 +104,7 @@ pour câbler sa clé de cache avant tout build.
 
 ## _cmd_* — les dispatchers
 
-`src/codemap/cli.py:135` (map) … `:200` (subsystem).
+`src/codemap/cli.py:191` (map) … `:256` (subsystem).
 Chaque dispatcher `_resolve` + import paresseux de la couche + appel + `_emit`. Cas notables : `_cmd_flow`
 sérialise en mermaid si `--format mermaid` (rc 1 si `ok:false`) ; `_cmd_callers` bascule sur
 `flow.transitive_callers` si `--transitive` (maille symbole vs graphe d'imports).

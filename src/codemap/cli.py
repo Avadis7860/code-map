@@ -12,6 +12,10 @@ Sous-commandes :
   imports <cible>          ce qu'une cible importe
   subsystems               vue d'altitude des sous-systèmes
   subsystem <nom>          détail d'un sous-système
+  check                    cohérence + fraîcheur de l'index local (sources, contrat, rollup)
+
+Les verbes de LECTURE annoncent d'eux-mêmes un index périmé, sur **stderr** (cf. `_warn_stale`) : le JSON
+de stdout reste le contrat, la fraîcheur est une information d'ergonomie qui n'y entre pas.
 """
 from __future__ import annotations
 
@@ -43,6 +47,58 @@ def _warn_borrow(main_root: Path) -> None:
     _borrow_warned = True
     print(f"⚠ index emprunté au répertoire principal ({main_root})", file=sys.stderr)
     print("  → ne voit pas le code de cette worktree ; `codemap build` pour l'à-jour", file=sys.stderr)
+
+
+_STALE_CAP = 5      # fichiers nommés par catégorie ; le reste est COMPTÉ, jamais tu (invariant maison)
+
+
+def _fmt_files(paths: list[str]) -> str:
+    """Liste bornée : au plus `_STALE_CAP` chemins, puis le compte du reste. « Jamais de cap silencieux »
+    est un invariant du repo — un cap qui ne s'annonce pas est un mensonge par omission."""
+    rest = len(paths) - _STALE_CAP
+    head = ", ".join(paths[:_STALE_CAP])
+    return f"{head} … +{rest} autre(s)" if rest > 0 else head
+
+
+def _warn_stale(res: dict) -> None:
+    """Annonce la péremption de l'index sur **stderr** — même contrat que `_warn_borrow` : le JSON de stdout
+    n'est pas touché (l'enveloppe est un contrat inter-consommateurs, un champ de plus = un bump = un
+    rebuild d'index partout).
+
+    POURQUOI AUX VERBES DE LECTURE et pas seulement dans `check` (défaut mesuré le 2026-08-01) : `check`
+    savait déjà tout, mais personne ne le tape avant une question. Les agents lisent par `where`/`subsystem`/
+    `callers`, qui servaient leurs adresses avec l'autorité d'un index et **0 octet sur stderr**. Spécimen :
+    dans `task-map`, `codemap where` rendait 3 lignes fausses sur 16 pour `src/taskmap/graph.py` (+9 chacune)
+    en répondant `"ok": true`. Un faux-positif coûte plus cher qu'une absence : il supprime le doute.
+
+    Porte sur l'**état de l'index**, pas sur la réponse rendue : un fichier jamais indexé n'apparaît dans
+    aucun hit — restreindre l'avertissement aux fichiers cités serait muet là où le silence est le plus
+    dangereux (le vide confiant).
+
+    Réutilise `query.check` tel quel : c'est déjà l'auto-diagnostic de l'index local, il distingue déjà les
+    trois causes qui n'ont pas le même remède. Un second calculateur de fraîcheur dériverait du premier.
+
+    COÛT, MESURÉ ET ASSUMÉ (2026-08-01, 5 tirs par branche sur le plus gros repo de la famille — cockpit,
+    339 fichiers) : `codemap where` passe de **0,17 s** à **0,22 s** (pire cas 0,25 s), soit **+50 ms** —
+    le re-hachage des sources, qui EST le travail. Le prix est proportionnel à la taille du repo (docs-map
+    paie ~1 ms pour 47 fichiers) et ne se réduit pas sans mentir : un index « un peu » périmé reste périmé,
+    échantillonner ferait un faux vert. Le critère que je m'étais donné en concevant était ≤ 200 ms ; il est
+    **manqué de 10 %**, et c'est écrit ici plutôt que corrigé après coup — un seuil qu'on déplace au moment
+    de le franchir ne mesure plus rien.
+    """
+    if "files" not in res or res.get("ok"):        # index absent (déjà dit ailleurs) ou frais → silence
+        return
+    cats = (("∅", "jamais indexé(s)", res.get("added", [])),
+            ("≠", "modifié(s) depuis le build", res.get("stale", [])),
+            ("–", "disparu(s) du disque", res.get("removed", [])))
+    resume = [f"{len(v)} {label}" for _, label, v in cats if v]
+    if reason := res.get("reason"):                # contrat de schéma / moteurs, ou rollup en retard
+        resume.append(reason.split(" — ")[0])
+    print(f"⚠ index périmé — {', '.join(resume) or 'cause non détaillée'}", file=sys.stderr)
+    for sigil, _, v in cats:
+        if v:
+            print(f"  {sigil} {_fmt_files(v)}", file=sys.stderr)
+    print("  → `codemap build` pour l'à-jour", file=sys.stderr)
 
 
 class _SchemaVersionAction(argparse.Action):
@@ -295,11 +351,20 @@ def main(argv=None) -> int:
     # un vide trompeur. La parité du socle est désormais MESURÉE, côté vault, par
     # `health.py::check_map_toolkit_parity` ; ce fichier ne parle plus que de ce qu'il peut prouver.)
     if getattr(a, "needs_index", False):
-        _, index_dir, _ = _resolve(a.root, a.out, borrow=True)
+        root, index_dir, cfg = _resolve(a.root, a.out, borrow=True)
         if not (index_dir / "symbols.jsonl").is_file():
             from codemap.rollup import ENGINE
             return _emit({"ok": False, "reason": "index absent — lance `codemap build`",
                           "engine": ENGINE})
+        # Fraîcheur : un index périmé se servait en SILENCE (2026-08-01). Point d'appel UNIQUE, ici :
+        # l'index est déjà résolu et les 8 verbes de lecture y passent tous → une seule émission par
+        # invocation, sans câbler verbe par verbe (ce qui dériverait au prochain verbe ajouté).
+        # Index EMPRUNTÉ ⇒ on se tait : hacher le code de cette worktree contre le manifest du répertoire
+        # principal rendrait tout le diff de la feature « périmé », par-dessus un avertissement qui dit
+        # déjà exactement cela.
+        if not _borrow_warned:
+            from codemap import query
+            _warn_stale(query.check(index_dir, root, cfg))
     return a.func(a)
 
 
