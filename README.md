@@ -22,6 +22,8 @@ interroge la carte du code **réel** avant d'écrire, et la compare à l'`archit
 | `codemap imports <cible>` | ce qu'une cible importe |
 | `codemap flow <opération> [--format mermaid] [--depth N]` | **flot d'exécution** d'une opération (BFS borné sur le graphe d'appels) |
 | `codemap flow --list` | opérations (entry points : routes API + verbes CLI) auto-découvertes |
+| `codemap paths <source> <cible> [--depth N]` | chemin d'appel le plus court A→B (BFS sur le graphe) |
+| `codemap check` | cohérence + fraîcheur de l'index (re-hache les sources, signale le périmé) |
 
 ## Principes
 

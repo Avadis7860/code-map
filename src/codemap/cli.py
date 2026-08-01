@@ -1,8 +1,8 @@
 """cli — porte d'entrée unifiée `codemap` (remplace le trio repomap/gen_*/code_map du vault).
 
 Une commande, des sous-commandes, un `--root`, un `.codemap.toml`. Le câblage argparse est complet ici
-(la STRUCTURE de la CLI est figée) ; chaque handler délègue à sa couche. Les couches non encore portées
-lèvent `NotImplementedError` avec un pointeur de port — le squelette s'exécute et `--help` fonctionne.
+(la STRUCTURE de la CLI est figée) ; chaque handler délègue à sa couche. Toutes les couches sont portées :
+plus aucune ne lève d'exception de non-implémentation.
 
 Sous-commandes :
   build                    (re)construit tous les index (symboles + graphe + rollup), incrémental

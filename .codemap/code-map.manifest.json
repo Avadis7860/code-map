@@ -1,11 +1,11 @@
 {
   "engine": "code-map-v1",
-  "file_count": 82,
+  "file_count": 83,
   "schema_version": "1.6.0",
   "sources": {
-    "scripts.jsonl": "432af777166576893bb2bfde66b0f668eb0b461091cac9810430998bf7a40bab",
-    "symbols.jsonl": "d5d966d786de97dbf1981258faa2612d70022be087358630a0ed9aa43c70a9cf"
+    "scripts.jsonl": "7f04639bd796e050c39015f711551418a7d54ca3ae817d3d2997aa0e829c08bf",
+    "symbols.jsonl": "b0337fea43bbf426f7965d075c08ff705f845b68bf9e32ade58285e9f48aac5b"
   },
   "subsystem_count": 3,
-  "symbol_count": 592
+  "symbol_count": 605
 }
