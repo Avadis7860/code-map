@@ -63,7 +63,7 @@ pour câbler sa clé de cache avant tout build.
 
 ## _cmd_* — les dispatchers
 
-`src/codemap/cli.py:122` (map) … `:184` (subsystem).
+`src/codemap/cli.py:135` (map) … `:184` (subsystem).
 Chaque dispatcher `_resolve` + import paresseux de la couche + appel + `_emit`. Cas notables : `_cmd_flow`
 sérialise en mermaid si `--format mermaid` (rc 1 si `ok:false`) ; `_cmd_callers` bascule sur
 `flow.transitive_callers` si `--transitive` (maille symbole vs graphe d'imports).
