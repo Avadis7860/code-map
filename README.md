@@ -1,66 +1,82 @@
 # code-map
 
-> Carte de code **déterministe, multi-langage et interrogeable par un agent** (Python + TypeScript/TSX)
-> — pour ancrer les réponses sur un index plutôt que sur de la fouille à l'aveugle (*anti-archéologie*).
+> A **deterministic, multi-language, agent-queryable map of a codebase** (Python + TypeScript/TSX)
+> — so answers are grounded in an index instead of blind grep archaeology.
 
-**Statut : pré-opérationnel (extraction en cours, outil par outil — voir [`CHANGELOG`](./CHANGELOG.md)).**
+**Status: pre-1.0** — extraction is being hardened one tool at a time (see [`CHANGELOG`](./CHANGELOG.md)).
 
-Outil **autonome**, sans service ni réseau : un CLI déterministe qui lit un repo et écrit des index
-JSONL. Conçu pour être **injecté dans chaque projet géré** par le `cockpit` — un worker IA
-interroge la carte du code **réel** avant d'écrire, et la compare à l'`architecture.md` (l'intention).
+A **standalone** CLI: no service, no network, no daemon. It reads a repository and writes JSONL indexes.
+It is built to be dropped into any repo an AI coding agent works on, so the agent can query what the code
+**actually is** before writing, rather than reconstructing it from memory.
 
-## Verbes
+## What this is *not*
 
-| Verbe | Rôle |
+- **Not a linter or a type checker.** It reports structure, never correctness. Keep your `ruff`/`mypy`.
+- **Not a semantic index or a language server.** Resolution is lexical and bounded, not type-aware. If you
+  need rename-safe refactoring, use an LSP.
+- **Not a service.** There is no server, no port, no telemetry. It writes files and exits.
+- **It never edits your code.** Every verb is read-only except `build`, which writes only under the index
+  directory.
+- **Not a design-system index** (see [`front-map`](https://github.com/Avadis7860/front-map)) **and not a
+  prose index** (see [`docs-map`](https://github.com/Avadis7860/docs-map)). Those model things this one
+  deliberately does not.
+
+## Verbs
+
+| Verb | Purpose |
 |---|---|
-| `codemap build [--root R]` | (re)construit les index (symboles + graphe + rollup), incrémental par hash |
-| `codemap map [--root R]` | rend la carte markdown portable d'un repo (prête à injecter dans un prompt) |
-| `codemap subsystems` | vue d'altitude : sous-systèmes, comptes, dépendances |
-| `codemap subsystem <nom> [--symbols]` | détail d'un sous-système |
-| `codemap where <intention>` | localiser un symbole par intention (ranking lexical borné) |
-| `codemap callers <cible>` | qui appelle / importe une cible |
-| `codemap imports <cible>` | ce qu'une cible importe |
-| `codemap flow <opération> [--format mermaid] [--depth N]` | **flot d'exécution** d'une opération (BFS borné sur le graphe d'appels) |
-| `codemap flow --list` | opérations (entry points : routes API + verbes CLI) auto-découvertes |
-| `codemap paths <source> <cible> [--depth N]` | chemin d'appel le plus court A→B (BFS sur le graphe) |
-| `codemap check` | cohérence + fraîcheur de l'index (re-hache les sources, signale le périmé) |
+| `codemap build [--root R]` | (re)build the indexes (symbols + graph + rollup), incremental by hash |
+| `codemap map [--root R]` | render a portable markdown map of a repo (ready to paste into a prompt) |
+| `codemap subsystems` | altitude view: subsystems, counts, dependencies |
+| `codemap subsystem <name> [--symbols]` | detail of one subsystem |
+| `codemap where <intent>` | locate a symbol by intent (bounded lexical ranking) |
+| `codemap callers <target>` | who calls or imports a target |
+| `codemap imports <target>` | what a target imports |
+| `codemap flow <operation> [--format mermaid] [--depth N]` | **execution flow** of an operation (bounded BFS over the call graph) |
+| `codemap flow --list` | auto-discovered operations (entry points: API routes + CLI verbs) |
+| `codemap paths <source> <target> [--depth N]` | shortest call path A→B (BFS over the graph) |
+| `codemap check` | index consistency and freshness (re-hashes sources, reports what is stale) |
 
-## Principes
+## Principles
 
-- **Cœur stdlib-pur** (Python via `ast`) : aucune dépendance obligatoire → installable partout, offline,
-  sans compilation. Le **TypeScript** (via `tree-sitter`, roues pré-compilées) est un **extra optionnel** ;
-  absent → dégradation gracieuse (carte TS vide, jamais d'erreur).
-- **Schéma `symbols.jsonl` unifié** py+ts : un seul contrat, un extracteur par langage (`ast-py-v1`,
-  `tree-sitter-ts-v1`), interchangeables sans toucher le reste.
-- **Fraîcheur par hash de contenu** (jamais mtime) : index incrémental, skip idempotent si les sources
-  n'ont pas bougé. Déterministe cross-OS (newlines normalisées — voir [`docs/multi-os.md`](./docs/multi-os.md)).
-- **Index en cascade** : `symbols.jsonl` (par symbole, cache local) → `scripts.jsonl` (par fichier :
-  imports, câblage, cycle de vie) → `code-map.jsonl` (par sous-système, **référence** les niveaux bas
-  sans recopier). Contrat figé : [`docs/schema-contract.md`](./docs/schema-contract.md).
-- **Générique par configuration** : le périmètre, le découpage en sous-systèmes et le câblage non-import
-  se déclarent dans un [`.codemap.toml`](./.codemap.toml) à la racine du repo cible (défauts génériques
-  si absent). Aucun chemin en dur.
+- **Stdlib-pure core** (Python via `ast`): no mandatory dependency, so it installs anywhere, offline, with
+  no compilation. **TypeScript** support (via `tree-sitter`, pre-built wheels) is an **optional extra**;
+  when it is absent the TS map is empty and the tool says so — it never errors out.
+- **One unified `symbols.jsonl` schema** across Python and TypeScript: a single contract, one extractor per
+  language (`ast-py-v1`, `tree-sitter-ts-v1`), swappable without touching anything else.
+- **Freshness by content hash, never mtime**: the index is incremental and idempotent — unchanged sources
+  are skipped. Deterministic across operating systems (newlines normalised — see
+  [`docs/multi-os.md`](./docs/multi-os.md)).
+- **Cascading indexes**: `symbols.jsonl` (per symbol, local cache) → `scripts.jsonl` (per file: imports,
+  wiring, lifecycle) → `code-map.jsonl` (per subsystem, which **references** the lower levels instead of
+  copying them). The contract is frozen: [`docs/schema-contract.md`](./docs/schema-contract.md).
+- **No silent truncation**: every bound the tool applies is reported, so a partial answer never reads like
+  a complete one.
+- **Generic by configuration**: scope, subsystem partitioning and non-import wiring are declared in a
+  [`.codemap.toml`](./.codemap.toml) at the root of the target repo (generic defaults if absent). No
+  hardcoded paths, nothing specific to any one project.
 
-## Installation
+## Install
 
 ```bash
-pip install -e .            # cœur Python-only, zéro dépendance
-pip install -e '.[ts]'      # + extraction TypeScript/TSX (tree-sitter)
+pip install -e .            # Python-only core, zero dependencies
+pip install -e '.[ts]'      # + TypeScript/TSX extraction (tree-sitter)
 pip install -e '.[dev]'     # + pytest / ruff / mypy
 ```
 
-Résolution de racine générique : `--root <path>`, sinon remontée depuis le cwd jusqu'au repère
-(`.codemap.toml` ou `.git/`). Fonctionne sur n'importe quel repo, pas seulement celui-ci.
+Root resolution is generic: pass `--root <path>`, or let it walk up from the current directory to the
+nearest marker (`.codemap.toml` or `.git/`). It works on any repository, not just this one.
 
 ## Architecture
 
-Voir [`docs/architecture.md`](./docs/architecture.md) (couches), [`docs/schema-contract.md`](./docs/schema-contract.md)
-(schémas figés) et [`docs/weak-points.md`](./docs/weak-points.md) (dette héritée + correctifs décidés).
+See [`docs/architecture.md`](./docs/architecture.md) (layers),
+[`docs/schema-contract.md`](./docs/schema-contract.md) (frozen schemas) and
+[`docs/weak-points.md`](./docs/weak-points.md) (known debt and the fixes decided for it).
 
 ## Licence
 
-**Apache-2.0** — voir [`LICENSE`](./LICENSE) et [`NOTICE`](./NOTICE).
+**Apache-2.0** — see [`LICENSE`](./LICENSE) and [`NOTICE`](./NOTICE).
 
-Installation, exécution, modification et redistribution sont accordées, y compris pour un usage
-commercial. La §6 ne concède aucun droit sur le **nom** ; la clause de brevets (§3) accorde les brevets
-nécessaires et se retire de plein droit contre qui attaque le projet en contrefaçon.
+Installation, use, modification and redistribution are granted, including for commercial use. Section 6
+grants no rights over the **name**; the patent clause (section 3) grants the patents needed to use the
+work and terminates automatically for anyone who sues the project for patent infringement.
