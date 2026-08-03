@@ -3,10 +3,10 @@
 > Carte de code **déterministe, multi-langage et interrogeable par un agent** (Python + TypeScript/TSX)
 > — pour ancrer les réponses sur un index plutôt que sur de la fouille à l'aveugle (*anti-archéologie*).
 
-**Statut : privé · pré-opérationnel (extraction en cours, outil par outil — voir [`CHANGELOG`](./CHANGELOG.md)).**
+**Statut : pré-opérationnel (extraction en cours, outil par outil — voir [`CHANGELOG`](./CHANGELOG.md)).**
 
 Outil **autonome**, sans service ni réseau : un CLI déterministe qui lit un repo et écrit des index
-JSONL. Conçu pour être **injecté dans chaque projet géré** par le [`cockpit`](../cockpit) — un worker IA
+JSONL. Conçu pour être **injecté dans chaque projet géré** par le `cockpit` — un worker IA
 interroge la carte du code **réel** avant d'écrire, et la compare à l'`architecture.md` (l'intention).
 
 ## Verbes
